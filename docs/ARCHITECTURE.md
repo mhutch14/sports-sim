@@ -28,6 +28,7 @@ flowchart TD
 |---|---|---|
 | `player_id` | every player CSV | Baseball-Reference ID (e.g. `judgeaa01`). The join key across all tables. |
 | `team` | player CSVs | Baseball-Reference abbreviation (e.g. `NYY`, `ATH`). |
+| Ratings | `batting_ratings`, `pitching_ratings` | Chance of each PA outcome (`p_so` … `p_out`), sums to 1, regressed to league average. See DATABASE.md. |
 | Database | `data/sportsim.db` | SQLite. `batting_totals` / `pitching_totals` = one row per player-season. See DATABASE.md. |
 | Page cache | `data/cache/` | Re-running the scraper is free; use `--refresh` to re-download. |
 | One package, many sports | `src/sportsim/<sport>/` | Each sport gets its own `scrapers/` and `sim/`. Shared code can go in `src/sportsim/common/` later. |
@@ -41,5 +42,6 @@ src/sportsim/
     ├── scrapers/
     │   └── bref.py      fetch + parse + save CSVs
     ├── db.py            CSVs → SQLite, season totals, query helper
+    ├── ratings.py       season totals → per-PA outcome rates (league_rates, *_ratings tables)
     └── sim/             (empty) game engine goes here
 ```
