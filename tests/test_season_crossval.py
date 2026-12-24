@@ -4,7 +4,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from sportsim.mlb import backtest as bt, crossval, playing_time, season as sn, season_crossval as sc
+from sportsim.mlb import backtest as bt, crossval, db, playing_time, season as sn, season_crossval as sc
+from sportsim.mlb.sim import engine, setup
 
 
 def situation(season, seed, weights=(.6, .6), rounds=2, left=.7):
@@ -68,3 +69,17 @@ def test_strength_is_todays_mix_of_both_opinions(monkeypatch):
     monkeypatch.setattr(sn, "opinions", lambda *_: (2 * sim, .1, elo, .2))
     power, home = sn.strength(2026, "2026-06-01")
     assert power == pytest.approx(.6 * (2 * sim + elo)) and home == pytest.approx(.18)
+
+
+def test_elo_is_pulled_toward_average_once_before_a_new_season(tmp_path, monkeypatch):
+    path = tmp_path / "g.db"
+    a, b = sn.TEAMS[:2]
+    with db.connect(path) as con:
+        pd.DataFrame([{"season": 2025, "game_pk": n, "date": f"2025-06-{n:02d}", "final": 1, "home_id": a, "away_id": b,
+                       "home_score": 5, "away_score": 2} for n in range(1, 29)]).to_sql("games", con, index=False)
+    pairs = pd.DataFrame([{"h": h, "a": v} for h in range(30) for v in range(30) if h != v])
+    monkeypatch.setattr(sn, "matchups", lambda *_: pairs)
+    monkeypatch.setattr(setup, "Season", lambda *_: type("S", (), {"prepare": lambda self, games: {"x": np.zeros(len(games))}})())
+    monkeypatch.setattr(engine, "simulate", lambda x, sims, seed: np.tile([1, 2], (len(x), sims, 1)))
+    during, before = (sn.opinions(year, f"{year}-{day}", 10, path)[2] for year, day in ((2025, "07-01"), (2026, "04-01")))
+    assert before == pytest.approx(during * bt.ELO_CARRY) and before[0] > 0 > before[1]

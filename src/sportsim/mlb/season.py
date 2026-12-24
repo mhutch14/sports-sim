@@ -78,9 +78,7 @@ def opinions(season: int, date: str, sims: int = 400, db_path: Path = None) -> t
     A[n, games["h"]], A[n, games["a"]], A[n, 30] = 1, -1, 1
     A[-1, :30] = 1                                             # strengths average zero
     fit = np.linalg.lstsq(A, np.append(np.log(p / (1 - p)), 0), rcond=None)[0]
-    rating = backtest.elo([], before=date, db_path=db_path)[1]
-    if season not in db.query("SELECT DISTINCT season FROM games WHERE final = 1 AND date < ?", (date,), db_path=db_path)["season"].values:
-        rating = {t: 1500 + backtest.ELO_CARRY * (v - 1500) for t, v in rating.items()}      # new season: pull toward average
+    rating = backtest.elo([], before=date, db_path=db_path)[1]                 # before a season's first game: already pulled toward average
     e = np.array([rating.get(t, 1500) for t in TEAMS]) * np.log(10) / 400
     return fit[:30], fit[30], e - e.mean(), backtest.ELO_HOME * np.log(10) / 400
 
@@ -202,7 +200,7 @@ def check(seasons, sds=(STRENGTH_SD,), dates=CHECK_DATES) -> pd.DataFrame:
         n_left = pd.concat([left["home_id"], left["away_id"]]).map(INDEX).value_counts().reindex(range(30), fill_value=0).to_numpy()
         pace = now[:, 0] + n_left * (now[:, 0] + 35) / (now.sum(axis=1) + 70)
         rating = backtest.elo([], before=date)[1]
-        e = np.array([rating[t] for t in TEAMS]) * (backtest.ELO_CARRY if not len(done) else 1) * np.log(10) / 400
+        e = np.array([rating[t] for t in TEAMS]) * np.log(10) / 400
         elo = project(season, date, 2000, 0, known=(e - e.mean(), backtest.ELO_HOME * np.log(10) / 400))["wins"].to_numpy()
         rng = np.random.default_rng(1)
         real = np.mean([np.isin(np.arange(30), seeds(final[None], rng)[0]) for _ in range(50)], axis=0)     # ties: shared

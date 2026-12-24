@@ -26,13 +26,14 @@ flowchart LR
 - [x] Turn season stats into per-plate-appearance outcome rates (K, BB, HBP, 1B, 2B, 3B, HR, out) (`ratings.py`)
 - [x] Regress small samples toward league average (per-outcome stabilization points)
 - [x] Park factors per outcome, divided out of ratings (`parks.py`)
-- [ ] Park factors by batter handedness
+- [x] Park factors by batter handedness (small, no measurable gain in win odds)
 
 ## Phase 4: Simulation engine
 - [x] Batter-vs-pitcher matchup model (e.g. log5 / odds-ratio)
 - [x] Base-running & out logic, innings, extras
 - [x] Lineups and starting pitcher / bullpen usage
-- [ ] Box score output
+- [x] Box score output (`boxscore.py`, `--box`)
+- [ ] Individual relievers in box scores (the engine plays the bullpen as a whole)
 
 - [x] Monte Carlo: run a matchup N times → win probability, score distribution
 - [x] Full schedule → standings and playoff odds (`python -m sportsim.mlb.season`)
@@ -60,7 +61,7 @@ flowchart LR
 - [x] Score on 2021-2024 too, fairly (`crossval.py`)
 - [x] Bullpens from day-by-day rosters (`rosters.py`; truer, but no better win odds)
 - [x] Mix sim and Elo by time of year in the season sim (tried on 2021-2024 with `season_crossval.py`, no gain; left as it is)
-- [ ] Log predictions before each 2027 game, then score them
+- [x] Log predictions before each 2027 game, then score them (`daily.py`, [DAILY_LOG.md](DAILY_LOG.md)); run it from Opening Day, March 24
 
 ## Later: Other sports
 - [ ] Reuse the same layout: `sportsim/<sport>/scrapers`, `sportsim/<sport>/sim`

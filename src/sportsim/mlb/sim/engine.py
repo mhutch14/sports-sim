@@ -12,7 +12,8 @@ Rules covered: 9 innings (or 7, for 2020-21 doubleheaders), no bottom of the 9th
 runner on second in extra innings. Pitching: the starter goes until his batter limit, then
 the bullpen; its best arms pitch late in close games.
 
-Not modelled: pinch hitters, or which runner is on base (running is a team-wide edge).
+Not modelled: pinch hitters, or how fast each runner is (running is a team-wide edge). Who is on
+base is worked out in boxscore.py, only when a box score is asked for.
 """
 
 from functools import lru_cache
@@ -71,13 +72,14 @@ def transitions() -> np.ndarray:
 
 
 def simulate(chances: np.ndarray, starter_bf: np.ndarray, sims: int = 1000, seed: int = 0, running: np.ndarray = None,
-             innings: np.ndarray = None) -> np.ndarray:
+             innings: np.ndarray = None, box=None) -> np.ndarray:
     """
     chances:    [game, batting side, pitcher role, lineup spot, outcome]; side 0 = away, 1 = home.
                 Roles: STARTER, PEN_BEST, PEN_REST of the OTHER team.
     starter_bf: [game, side] expected batters faced by the starter that side is batting against.
     running:    [game, side] runs per game gained (or lost) on the bases by that batting side.
     innings:    [game] scheduled innings, 9 if not given.
+    box:        a boxscore.BoxScore to fill in with what every player did. Doesn't change the scores.
     Returns final scores [game, sim, (away, home)].
     """
     rng = np.random.default_rng(seed)
@@ -99,6 +101,9 @@ def simulate(chances: np.ndarray, starter_bf: np.ndarray, sims: int = 1000, seed
     live = np.arange(n)
     last = np.full(n, 9, dtype=np.int16) if innings is None else np.asarray(innings, dtype=np.int16)[game]
 
+    if box is not None:
+        box.start(games, sims)
+
     for _ in range(MAX_PA):
         if not len(live):
             break
@@ -111,6 +116,8 @@ def simulate(chances: np.ndarray, starter_bf: np.ndarray, sims: int = 1000, seed
         if tilt is not None:                                       # nudge the roll toward better (or worse) results
             u[1] += tilt[g, s] * u[1] * (1 - u[1])
         after = table[outcome, bases[live], outs[live], (u[1] * SLOTS).astype(np.int32) % SLOTS]
+        if box is not None:
+            box.add(live, s, spot[live, s], role != STARTER, inning[live], outcome, bases[live], outs[live], after)
 
         score[live, s] += after[:, 2]
         faced[live, s] += 1
@@ -131,4 +138,6 @@ def simulate(chances: np.ndarray, starter_bf: np.ndarray, sims: int = 1000, seed
         outs[flip] = 0
         bases[flip] = np.where(inning[flip] > last[flip], 2, 0)           # 2 = runner on second
         live = live[~over]
+    if box is not None:
+        box.finish()
     return score.reshape(games, sims, 2)

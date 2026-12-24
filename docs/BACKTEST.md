@@ -77,6 +77,22 @@ The five in bold are clear of luck for the sim. Pitch quality together with pull
 
 A much truer bullpen, but no better win odds, not even in the last ten days of a month. Swapping one or two relievers moves a game's odds by less than 1 point on average. Kept because it is right and live predictions need it. 4,000 simulations per game; 2025-2026 were not scored.
 
+**Park factors by batter side** (added after the table). Each park now has one set of factors for left-handed batters and one for right-handed batters (`parks.py`).
+
+| 2021-2024 | Overall factor | By side |
+|---|---|---|
+| log loss, sim | 0.6753 | 0.6750 |
+| log loss, sim + Elo | 0.6741 | 0.6740 |
+| Brier, sim | 0.2412 | 0.2411 |
+| Brier, sim + Elo | 0.2406 | 0.2406 |
+| winners picked, sim | 58.1% | 58.0% |
+| winners picked, sim + Elo | 58.5% | 58.2% |
+| correlation with real total runs | 0.166 | 0.165 |
+| gain in log loss x1000, sim | | +0.2 (-0.1 to +0.6) |
+| gain in log loss x1000, sim + Elo | | +0.1 (-0.1 to +0.3) |
+
+**No measurable gain.** The factors themselves barely predict better either: against the next season's home results of lefties and righties, the split factors were closer than the overall ones in 2021 and very slightly worse in 2022, 2023 and 2024. Real gaps between the sides are small once luck is taken out, and three seasons are too few to pin them down. Kept because it does no harm and matters more for single hitters than for games. 4,000 simulations per game; 2025-2026 were not scored. Leaving out `park_sides` with `--drop` only switches off the part used in games, not the correction of hitters' past stats.
+
 **Rules of the time.** Doubleheaders in 2021 were 7 innings and are played that way. National League pitchers still batted in 2021, and now bat like pitchers. Neither changes the scores measurably. How runners advance still comes from 2024.
 
 **Limits.** The ideas themselves (which features, what kind of formula) were chosen after looking at 2023-2026, so only the constants are free of peeking. Projected standings have [their own test](#a-fair-test-on-2021-2024); sportsbooks are not covered.
@@ -242,12 +258,12 @@ The season sim used to play each team's nine most-used hitters and five main sta
 
 | From | 2021 | 2022 | 2023 | 2024 | All four | real wins inside the 80% range |
 |---|---|---|---|---|---|---|
-| April 1 | 11.7 | 10.1 | 11.0 | 8.5 | **10.4** | 74% |
-| May 1 | 11.3 | 9.4 | 7.5 | 6.1 | **8.8** | 75% |
-| June 1 | 8.8 | 8.0 | 6.6 | 5.8 | **7.4** | 76% |
+| April 1 | 11.8 | 10.2 | 11.0 | 8.5 | **10.4** | 73% |
+| May 1 | 11.3 | 9.3 | 7.6 | 6.2 | **8.8** | 76% |
+| June 1 | 8.9 | 8.0 | 6.6 | 5.8 | **7.4** | 76% |
 | July 1 | 7.9 | 6.5 | 6.0 | 5.5 | **6.5** | 69% |
-| August 1 | 5.8 | 3.9 | 4.6 | 3.5 | **4.5** | 78% |
-| September 1 | 3.5 | 2.4 | 3.1 | 2.2 | **2.9** | 78% |
+| August 1 | 5.8 | 3.9 | 4.6 | 3.6 | **4.5** | 78% |
+| September 1 | 3.5 | 2.4 | 3.1 | 2.3 | **2.9** | 78% |
 
 Seasons differ far more from each other than any idea so far has changed the result, so compare models on the same seasons, never one period with another. To try an idea, use `--save before` and `--against before`.
 
@@ -257,9 +273,9 @@ The season sim weighs sim and Elo as single games do: 0.6 each, on every date. W
 
 | Mix | Fitted on the other seasons | Fitted on the seasons scored (cheating) |
 |---|---|---|
-| one mix all year | -0.14 (-0.24 to -0.05) | +0.01 (-0.05 to +0.07) |
-| equal parts, by time of year | -0.03 (-0.09 to +0.03) | +0.01 (-0.04 to +0.07) |
-| any mix, by time of year | -0.14 (-0.25 to -0.03) | +0.03 (-0.03 to +0.10) |
+| one mix all year | -0.14 (-0.24 to -0.04) | +0.01 (-0.05 to +0.07) |
+| equal parts, by time of year | -0.03 (-0.09 to +0.03) | +0.01 (-0.04 to +0.06) |
+| any mix, by time of year | -0.14 (-0.25 to -0.03) | +0.03 (-0.04 to +0.10) |
 
 **No gain, and none to be had.** The second column is the most each idea could give, and it is 0.03 wins. Fitted fairly, the extra freedom only picks up noise. Today's 0.6 was chosen on 2023-24, which gives it a small head start there, but the refits don't win on 2021-22 either.
 

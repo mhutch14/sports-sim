@@ -57,10 +57,12 @@ src/sportsim/
     ├── backtest.py      judge probabilities against real games (see BACKTEST.md)
     ├── crossval.py      the same on 2021-2024, refitting without the season being scored
     ├── season_crossval.py   the same for projected standings
+    ├── daily.py         log win odds before each game, score them later (see DAILY_LOG.md)
     ├── odds.py          sportsbooks' closing odds, matched to games
     ├── crosscheck.py    Stats API vs Baseball-Reference totals
     └── sim/
         ├── setup.py     who plays: lineups, starters, bullpens, park, home field
         ├── engine.py    plays the games
+        ├── boxscore.py  what each batter and pitcher did in them (only when asked for)
         └── transitions.csv   how runners move on each outcome, counted from 900 real games
 ```
