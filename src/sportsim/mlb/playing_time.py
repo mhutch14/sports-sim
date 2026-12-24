@@ -108,8 +108,10 @@ def starter_features(who: pd.DataFrame, s: pd.DataFrame, season: int, date: str,
         return ((d["gs"] + .6) / (d["g"] + 2)).to_numpy(float)                       # unknown: 30%
     past = total("""SELECT mlb_id, SUM(g) AS g, SUM(gs) AS gs FROM player_stats WHERE grp = 'pitching' AND as_of = 'final'
                     AND season BETWEEN ? AND ? GROUP BY mlb_id""", season - 2, season - 1)
-    now = total("SELECT mlb_id, COUNT(*) AS g, SUM(gs) AS gs FROM workloads WHERE season = ? AND date < ? GROUP BY mlb_id", season, date)
-    starter = past * (1 - known) + now * known
+    starter = past
+    if db.has_table("workloads", db_path):                     # not there before the first game on a new machine
+        now = total("SELECT mlb_id, COUNT(*) AS g, SUM(gs) AS gs FROM workloads WHERE season = ? AND date < ? GROUP BY mlb_id", season, date)
+        starter = past * (1 - known) + now * known
     ago = (pd.Timestamp(date) - pd.to_datetime(s["date"])).dt.days
     turns = who["mlb_id"].map(s.loc[(ago <= 12) & (s["season"] == season), "mlb_id"].value_counts()).fillna(0).clip(upper=2).to_numpy(float) / 2
     gap = who["mlb_id"].map(ago.groupby(s["mlb_id"]).min()).fillna(700).clip(upper=700).to_numpy(float)
