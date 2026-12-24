@@ -15,6 +15,9 @@ Tables (every one has a `season` column, so many seasons can live together):
                      rate stats recomputed)
     pitching_totals  same for pitching (innings handled as outs, so 6.1 + 2.2 = 9.0)
     rosters          40-man rosters (if scraped with --rosters)
+    park_splits      team home/road counts (if downloaded with scrapers.mlbstats)
+
+`build` then derives park_factors (parks.py) and the rating tables (ratings.py).
 
 Usage (from the repo root):
     python -m sportsim.mlb.db build                 # load every season found in data/mlb/
@@ -47,6 +50,7 @@ CSV_TABLES = {
     "players_batting": "batting",
     "players_pitching": "pitching",
     "rosters": "rosters",
+    "park_splits": "park_splits",
 }
 
 # Baseball-Reference header → database column, for names that don't clean up nicely
@@ -294,6 +298,11 @@ def query(sql: str, params=(), db_path: Path = None) -> pd.DataFrame:
         return pd.read_sql_query(sql, con, params=params)
 
 
+def has_table(name: str, db_path: Path = None) -> bool:
+    with connect(db_path) as con:
+        return con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone() is not None
+
+
 def list_tables(db_path: Path = None) -> pd.DataFrame:
     with connect(db_path) as con:
         names = [r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")]
@@ -316,9 +325,10 @@ def main():
         seasons = [args.season] if args.season else seasons_available()
         if not seasons:
             sys.exit(f"No seasons in {CSV_ROOT}. Run: python -m sportsim.mlb.scrapers.bref")
-        from sportsim.mlb import ratings          # imported here: ratings itself imports db
+        from sportsim.mlb import parks, ratings   # imported here: they import db themselves
         for s in seasons:
-            counts = load_season(s)
+            counts = load_season(s)               # oldest first, so park factors can look back
+            counts.update(parks.build_season(s))
             if counts.get("batting_totals"):
                 counts.update(ratings.build_season(s))
             print(f"{s}: " + ", ".join(f"{t}={n}" for t, n in counts.items() if n))

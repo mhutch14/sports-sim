@@ -2,6 +2,9 @@
 
 Newest first. Add a line here whenever you finish something worth remembering.
 
+## 2026-12-24
+- Added park factors (`sportsim.mlb.parks`) from MLB Stats API home/road splits (`scrapers.mlbstats`): per outcome, up to 3 seasons, aware of venue changes and moved fences, shrunk by measured noise. `batting_ratings` / `pitching_ratings` are now park-neutral.
+
 ## 2026-12-20
 - Added outcome ratings (`sportsim.mlb.ratings`): per-plate-appearance chances of SO, BB, HBP, 1B, 2B, 3B, HR and in-play out for every batter and pitcher, regressed toward league average with per-outcome stabilization points. Writes `league_rates`, `batting_ratings`, `pitching_ratings`; runs automatically at the end of `db build`. See docs/DATABASE.md.
 

@@ -57,6 +57,19 @@ Each row adds up to 1. `league_rates` has one row per season (the league average
 
 **Pitchers:** the scraped pitching table has hits and HR allowed but not doubles or triples, so a pitcher's non-HR hits are rated together and split into 1B / 2B / 3B using that season's league mix.
 
+## Park factors: `park_splits`, `park_factors`
+
+Built by `sportsim.mlb.parks` during `db build`, if you've run `python -m sportsim.mlb.scrapers.mlbstats`. Without it, ratings still build and have `park_adjusted = 0`.
+
+`park_factors` has one row per team per season: `pf_so`, `pf_bb`, `pf_hbp`, `pf_1b`, `pf_2b`, `pf_3b`, `pf_hr`, plus `pf_runs` for information. 1.00 is average; `pf_hr = 1.15` means 15% more home runs per PA. `years` is how many seasons went in.
+
+- **Full, not halved:** factors describe a game in that park.
+- **Pooling:** up to 3 seasons, only at the same venue with the same fences. When a team moves its walls, add its `venue_id` to `REMODELED` in `parks.py`.
+- **Shrinkage:** each outcome is pulled toward 1.00 by how noisy it is, measured from the spread between parks.
+- **Ratings are park-neutral:** half of a player's season is in his home park, so `(1 + pf) / 2` is divided out. The sim should call `parks.apply_park(rates, factors)` for the park being played in.
+- **Checked against** MLB's published 2024-26 Statcast factors (26 parks with 3 seasons): correlation 0.93 runs, 0.94 HR, 0.94 2B, 0.97 3B, 0.90 1B, 0.87 SO, 0.66 BB.
+- **Limits:** not split by batter handedness, and no weather or roof status.
+
 ## `batting` vs `batting_totals`
 
 A player traded mid-season has one row **per team** in `batting`, and one combined row in `batting_totals`:
