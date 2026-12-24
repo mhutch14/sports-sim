@@ -2,7 +2,7 @@
 
 ## MLB Stats API (main source)
 
-JSON at `https://statsapi.mlb.com/api/v1/`, downloaded by `src/sportsim/mlb/scrapers/mlbstats.py`: about 65 requests per season (including Baseball Savant's), plus 360 for rosters, 185 for daily pitcher workloads and 15 for fielding positions in seasons since 2021. List endpoints return only 50 rows unless you pass `limit`.
+JSON at `https://statsapi.mlb.com/api/v1/`, downloaded by `src/sportsim/mlb/scrapers/mlbstats.py`: about 75 requests per season (including Baseball Savant's), plus 360 for rosters, 185 for daily pitcher workloads and 15 for fielding positions in seasons since 2021. List endpoints return only 50 rows unless you pass `limit`.
 
 It is the main source because it has what the sim needs and Baseball-Reference's season tables don't: stats up to any date (no peeking in backtests), starting lineups, rosters, splits, and results. `python -m sportsim.mlb.crosscheck` compares the two; their 2026 batting totals are identical.
 
@@ -10,7 +10,7 @@ It is the main source because it has what the sim needs and Baseball-Reference's
 
 ## Baseball Savant (pitch quality, form, fielding, base-running)
 
-Four CSVs per season from MLB's Statcast site, downloaded by `scrapers/savant.py` as part of `mlbstats`: velocity, whiffs, chases, ground balls and contact quality for each pitcher; expected results, exit velocity, whiffs and pitch speed up to the start of each month for everyone (form); runs saved and outs at each position for each fielder; base-running runs for each runner.
+Five CSVs per season from MLB's Statcast site, downloaded by `scrapers/savant.py` as part of `mlbstats`: velocity, whiffs, chases, ground balls and contact quality for each pitcher; expected results, exit velocity, whiffs and pitch speed up to the start of each month for everyone (form); runs saved and outs at each position for each fielder; base-running runs for each runner; each team's home and road totals by the side the batter stood on (for park factors). Those totals match the MLB Stats API's exactly for 2023, and all but 14 of about 90,000 plate appearances for 2018.
 
 ## Betting lines
 

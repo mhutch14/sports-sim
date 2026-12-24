@@ -76,6 +76,22 @@ The five in bold are clear of luck for the sim. Pitch quality together with pull
 
 A much truer bullpen, but no better win odds, not even in the last ten days of a month. Swapping one or two relievers moves a game's odds by less than 1 point on average. Kept because it is right and live predictions need it. 4,000 simulations per game; 2025-2026 were not scored.
 
+**Park factors by batter side** (added after the table). Each park now has one set of factors for left-handed batters and one for right-handed batters (`parks.py`).
+
+| 2021-2024 | Overall factor | By side |
+|---|---|---|
+| log loss, sim | 0.6753 | 0.6750 |
+| log loss, sim + Elo | 0.6741 | 0.6740 |
+| Brier, sim | 0.2412 | 0.2411 |
+| Brier, sim + Elo | 0.2406 | 0.2406 |
+| winners picked, sim | 58.1% | 58.0% |
+| winners picked, sim + Elo | 58.5% | 58.2% |
+| correlation with real total runs | 0.166 | 0.165 |
+| gain in log loss x1000, sim | | +0.2 (-0.1 to +0.6) |
+| gain in log loss x1000, sim + Elo | | +0.1 (-0.1 to +0.3) |
+
+**No measurable gain.** The factors themselves barely predict better either: against the next season's home results of lefties and righties, the split factors were closer than the overall ones in 2021 and very slightly worse in 2022, 2023 and 2024. Real gaps between the sides are small once luck is taken out, and three seasons are too few to pin them down. Kept because it does no harm and matters more for single hitters than for games. 4,000 simulations per game; 2025-2026 were not scored. Leaving out `park_sides` with `--drop` only switches off the part used in games, not the correction of hitters' past stats.
+
 **Rules of the time.** Doubleheaders in 2021 were 7 innings and are played that way. National League pitchers still batted in 2021, and now bat like pitchers. Neither changes the scores measurably. How runners advance still comes from 2024.
 
 **Limits.** The ideas themselves (which features, what kind of formula) were chosen after looking at 2023-2026, so only the constants are free of peeking. Projected standings and sportsbooks are not covered.

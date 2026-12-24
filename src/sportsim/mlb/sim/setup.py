@@ -21,7 +21,7 @@ from sportsim.mlb import db, defense, fatigue, matchup, parks, projections as pr
 from sportsim.mlb.ratings import OUTCOMES, batting_outcomes
 
 FEATURES = ("batters", "starters", "handedness", "park", "bullpen", "in_season", "fielding", "running", "tired_bullpen",
-            "real_positions", "weather", "form", "daily_rosters")
+            "real_positions", "weather", "form", "daily_rosters", "park_sides")
 AVG_STARTER_BF = 21.9                # 900 games from 2024
 # Projections run slightly too kind to hitters: real / predicted league rates over 2023-2024,
 # for every outcome but "out" (which takes up the difference)
@@ -48,8 +48,9 @@ class Season:
         self.platoon = matchup.platoon_table(matchup.platoon_counts(season, db_path))
         splits = db.query("SELECT * FROM park_splits WHERE season <= ?", (season,), db_path=db_path)
         self.home_field = home_field(splits[splits["season"].between(season - 3, season - 1)])
-        self.parks = {r["venue_id"]: np.array([r[c] for c in parks.PF_COLS])
-                      for _, r in parks.park_factors(splits, season, before=True).iterrows()}
+        sides = parks.load_sides(season - 1, db_path) if "park_sides" in self.features else None
+        self.parks = {r["venue_id"]: np.array([r[parks.PF_LEFT], r[parks.PF_RIGHT]], float)      # [side batted from, outcome]
+                      for _, r in parks.park_factors(splits, season, before=True, sides=sides).iterrows()}
         self.rosters = rosters.Rosters(season, db_path, daily="daily_rosters" in self.features)
         self.snapshots = sorted(db.query("SELECT DISTINCT as_of FROM player_stats WHERE season = ? AND as_of <> 'final'",
                                          (season,), db_path=db_path)["as_of"])
@@ -157,9 +158,16 @@ class Season:
             out = defense.shift(out, saved["glove"], saved["framing"])
         out[..., :-1] *= LEVEL * air
         if "park" in self.features and venue_id in self.parks:
-            out[..., :-1] *= self.parks[venue_id]
+            out[..., :-1] *= parks.for_side(self.parks[venue_id], self.bats_left(lineup, starter, arms, (late, other)))
         out[..., -1] = 1 - out[..., :-1].sum(axis=-1)
         return out
+
+    def bats_left(self, lineup, starter, arms, weights) -> np.ndarray:
+        """[role, lineup spot]: chance of batting from the left. Switch hitters take the side opposite the pitcher."""
+        righty = matchup.hand_index([self.throws.get(i) for i in (starter, *arms)])
+        switch = [righty[0], *(w @ righty[1:] if arms else parks.BATS_LEFT["S"] for w in weights)]
+        side = [self.bats.get(i) for i in lineup]
+        return np.array([[s if b == "S" else float(b == "L") for b in side] for s in switch])
 
     def positions_in(self, game_pk, lineup):
         """The positions a lineup really played, if on file and complete."""
