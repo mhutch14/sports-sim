@@ -1,15 +1,26 @@
 """
-MLB Stats API client: team home/road splits, the raw material for park factors.
+MLB Stats API client: the project's main data source.
 
-For each season it saves data/mlb/<season>/park_splits_<season>.csv with two rows per
-team (split = home / away). Counts cover BOTH teams in those games: what the team hit
-plus what its pitchers allowed.
+For each season it saves these CSVs in data/mlb/<season>/ (then run `db build`):
+
+    park_splits_<season>.csv    team home/road totals and venue        → park factors
+    player_stats_<season>.csv   every player's outcome counts, for the full season
+                                (as_of = "final") and up to the start of each month
+    platoon_<season>.csv        batters' counts vs left- and right-handed pitchers
+    people_<season>.csv         bats / throws / birth date
+    games_<season>.csv          every game: score, starting pitchers, starting lineups
+    actives_<season>.csv        active rosters at the start of each month
+
+The month-by-month snapshots are what make an honest backtest possible: a June game can be
+predicted using only what was known on June 1.
 
 Usage (from the repo root):
-    python -m sportsim.mlb.scrapers.mlbstats                    # 2026 and the two seasons before
-    python -m sportsim.mlb.scrapers.mlbstats --season 2025 --years 1
+    python -m sportsim.mlb.scrapers.mlbstats                     # 2026 and the three seasons before
+    python -m sportsim.mlb.scrapers.mlbstats --season 2026 --years 9    # everything the backtest needs
+    python -m sportsim.mlb.scrapers.mlbstats --refresh           # re-download (e.g. mid-season)
 
-Three requests per season.
+About 25 requests per season, plus 180 for rosters (~2 minutes), which are only fetched for
+the latest four seasons. Files that already exist are skipped unless you pass --refresh.
 """
 
 import argparse
@@ -20,7 +31,7 @@ import pandas as pd
 import requests
 
 BASE = "https://statsapi.mlb.com/api/v1"
-DELAY_SECONDS = 1.0
+DELAY_SECONDS = 0.5
 REPO_ROOT = Path(__file__).resolve().parents[4]
 CSV_ROOT = REPO_ROOT / "data" / "mlb"
 
@@ -34,7 +45,7 @@ STATS = {"r": "runs", "h": "hits", "doubles": "doubles", "triples": "triples", "
 
 def get(path: str, **params) -> dict:
     time.sleep(DELAY_SECONDS)
-    resp = requests.get(f"{BASE}/{path}", params=params, timeout=30)
+    resp = requests.get(f"{BASE}/{path}", params=params, timeout=90)
     resp.raise_for_status()
     return resp.json()
 
@@ -42,6 +53,7 @@ def get(path: str, **params) -> dict:
 def parse_teams(payload: dict) -> pd.DataFrame:
     return pd.DataFrame([{
         "mlb_id": t["id"],
+        "team_id": t["id"],
         "team": TO_BREF.get(t["abbreviation"], t["abbreviation"]),
         "venue_id": t["venue"]["id"],
         "venue": t["venue"]["name"],
@@ -65,10 +77,14 @@ def parse_splits(payload: dict, group: str) -> pd.DataFrame:
 
 
 def combine(teams: pd.DataFrame, hitting: pd.DataFrame, pitching: pd.DataFrame) -> pd.DataFrame:
-    """Add each team's hitting and its opponents' hitting (= its pitching) together."""
+    """
+    Add each team's hitting and its opponents' hitting (= its pitching) together.
+    The team's own hitting is also kept as bat_*: home vs road hitters = home-field advantage.
+    """
     keys = ["mlb_id", "split"]
     both = hitting.merge(pitching, on=keys, suffixes=("", "_opp"), validate="one_to_one")
     for col in ["pa", *STATS]:
+        both[f"bat_{col}"] = both[col]
         both[col] = both[col] + both.pop(f"{col}_opp")
     both = both.drop(columns="g_opp")
     out = teams.merge(both, on="mlb_id", validate="one_to_many")
@@ -77,26 +93,138 @@ def combine(teams: pd.DataFrame, hitting: pd.DataFrame, pitching: pd.DataFrame) 
     return out.drop(columns="mlb_id")
 
 
-def scrape_season(season: int, csv_root: Path = None) -> Path:
+def scrape_parks(season: int) -> pd.DataFrame:
     teams = parse_teams(get("teams", sportId=1, season=season))
     splits = {g: parse_splits(get("teams/stats", stats="statSplits", sitCodes="h,a", group=g,
                                   season=season, sportId=1, gameType="R",
                                   limit=500), g)          # default is only 50 rows
               for g in ("hitting", "pitching")}
+    return combine(teams, splits["hitting"], splits["pitching"])
+
+
+# --------------------------------------------------------------------------- #
+# Players
+# --------------------------------------------------------------------------- #
+def snapshot_dates(season: int) -> list:
+    """Start of each month from May: by then there are current-season stats worth using."""
+    return [f"{season}-{m:02d}-01" for m in range(5, 10)]
+
+
+def parse_players(payload: dict, group: str) -> pd.DataFrame:
+    """One row per player (traded players come back combined, tagged with their last team)."""
+    pa_key = "plateAppearances" if group == "hitting" else "battersFaced"
+    rows = []
+    for block in payload["stats"]:
+        if block.get("totalSplits", 0) > len(block["splits"]):
+            raise ValueError(f"Stats API cut the list off at {len(block['splits'])} rows - raise `limit`")
+        for s in block["splits"]:
+            st = s["stat"]
+            row = {"mlb_id": s["player"]["id"], "name": s["player"].get("fullName"), "grp": group,
+                   "team_id": s.get("team", {}).get("id"), "g": st["gamesPlayed"],
+                   "gs": st.get("gamesStarted", 0), "pa": st[pa_key],
+                   **{col: st[key] for col, key in STATS.items() if col != "r"}}     # splits have no runs
+            if "split" in s:
+                row["vs"] = {"vl": "L", "vr": "R"}[s["split"]["code"]]
+            rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def scrape_players(season: int) -> pd.DataFrame:
+    common = dict(season=season, sportId=1, gameType="R", playerPool="ALL", limit=5000)
+    frames = []
+    for group in ("hitting", "pitching"):
+        frames.append(parse_players(get("stats", stats="season", group=group, **common), group).assign(as_of="final"))
+        for day in snapshot_dates(season):
+            if pd.Timestamp(day) > pd.Timestamp.now():
+                continue
+            before = (pd.Timestamp(day) - pd.Timedelta(days=1)).strftime("%Y-%m-%d")
+            df = parse_players(get("stats", stats="byDateRange", group=group, startDate=f"{season}-02-15",
+                                   endDate=before, **common), group)
+            if not df.empty:
+                frames.append(df.assign(as_of=day))
+    return pd.concat(frames, ignore_index=True)
+
+
+def scrape_platoon(season: int) -> pd.DataFrame:
+    return parse_players(get("stats", stats="statSplits", sitCodes="vl,vr", group="hitting", season=season,
+                             sportId=1, gameType="R", playerPool="ALL", limit=5000), "hitting").drop(columns="grp")
+
+
+def scrape_people(season: int) -> pd.DataFrame:
+    return pd.DataFrame([{"mlb_id": p["id"], "name": p["fullName"], "bats": p.get("batSide", {}).get("code"),
+                          "throws": p.get("pitchHand", {}).get("code"), "birth_date": p.get("birthDate"),
+                          "position": p.get("primaryPosition", {}).get("abbreviation")}
+                         for p in get("sports/1/players", season=season)["people"]])
+
+
+# --------------------------------------------------------------------------- #
+# Games and rosters: who is actually playing
+# --------------------------------------------------------------------------- #
+def parse_games(payload: dict) -> pd.DataFrame:
+    """One row per game. Lineups are MLB ids in batting order, joined with spaces."""
+    rows = {}
+    for day in payload["dates"]:
+        for g in day["games"]:
+            if g["status"].get("codedGameState") in ("D", "C"):      # postponed / cancelled
+                continue
+            row = {"game_pk": g["gamePk"], "date": g["officialDate"], "venue_id": g["venue"]["id"],
+                   "final": int(g["status"].get("abstractGameState") == "Final")}
+            for side in ("home", "away"):
+                t = g["teams"][side]
+                row[f"{side}_id"] = t["team"]["id"]
+                row[f"{side}_score"] = t.get("score")
+                row[f"{side}_sp"] = t.get("probablePitcher", {}).get("id")
+                row[f"{side}_lineup"] = " ".join(str(p["id"]) for p in g.get("lineups", {}).get(f"{side}Players", []))
+            rows[g["gamePk"]] = row                                  # resumed games: keep the last entry
+    return pd.DataFrame(rows.values())
+
+
+def scrape_games(season: int) -> pd.DataFrame:
+    frames = [parse_games(get("schedule", sportId=1, gameType="R", hydrate="lineups,probablePitcher",
+                              startDate=f"{season}-{a}", endDate=f"{season}-{b}"))
+              for a, b in (("03-01", "04-30"), ("05-01", "05-31"), ("06-01", "06-30"), ("07-01", "07-31"),
+                           ("08-01", "08-31"), ("09-01", "10-15"))]
+    return pd.concat([f for f in frames if not f.empty], ignore_index=True).drop_duplicates("game_pk", keep="last")
+
+
+def scrape_actives(season: int) -> pd.DataFrame:
+    ids = parse_teams(get("teams", sportId=1, season=season))["team_id"]
+    rows = []
+    for day in [f"{season}-04-01", *snapshot_dates(season)]:
+        if pd.Timestamp(day) > pd.Timestamp.now():
+            continue
+        for team in ids:
+            roster = get(f"teams/{team}/roster", rosterType="active", date=day).get("roster", [])
+            rows += [{"as_of": day, "team_id": team, "mlb_id": p["person"]["id"],
+                      "pos": p["position"]["abbreviation"]} for p in roster]
+    return pd.DataFrame(rows)
+
+
+SCRAPES = {"park_splits": scrape_parks, "player_stats": scrape_players, "platoon": scrape_platoon,
+           "people": scrape_people, "games": scrape_games, "actives": scrape_actives}
+
+
+def scrape_season(season: int, csv_root: Path = None, refresh: bool = False, rosters: bool = True) -> list:
     folder = Path(csv_root or CSV_ROOT) / str(season)
     folder.mkdir(parents=True, exist_ok=True)
-    path = folder / f"park_splits_{season}.csv"
-    combine(teams, splits["hitting"], splits["pitching"]).to_csv(path, index=False)
-    return path
+    done = []
+    for name, scrape in SCRAPES.items():
+        path = folder / f"{name}_{season}.csv"
+        if (path.exists() and not refresh) or (name == "actives" and not rosters):
+            continue
+        scrape(season).to_csv(path, index=False)
+        done.append(name)
+    return done
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Download team home/road splits from the MLB Stats API")
+    ap = argparse.ArgumentParser(description="Download MLB data from the MLB Stats API")
     ap.add_argument("--season", type=int, default=2026, help="latest season to fetch")
-    ap.add_argument("--years", type=int, default=3, help="how many seasons, counting back")
+    ap.add_argument("--years", type=int, default=4, help="how many seasons, counting back")
+    ap.add_argument("--refresh", action="store_true", help="re-download files that already exist")
     args = ap.parse_args()
     for season in range(args.season - args.years + 1, args.season + 1):
-        print(f"{season}: {scrape_season(season)}")
+        print(f"{season}: {', '.join(scrape_season(season, refresh=args.refresh, rosters=season > args.season - 4)) or 'already downloaded'}", flush=True)
 
 
 if __name__ == "__main__":

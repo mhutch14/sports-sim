@@ -3,6 +3,9 @@
 Newest first. Add a line here whenever you finish something worth remembering.
 
 ## 2026-12-24
+- Added the game simulator (`python -m sportsim.mlb.sim NYY BOS`): multi-year projections with aging, batter-vs-pitcher matchups with handedness, real lineups, starters and active bullpens, and an engine whose base-running was measured from 900 real games.
+- Added a backtest that judges win probabilities on unseen seasons, against Elo and home-field baselines. See docs/BACKTEST.md.
+- The MLB Stats API is now the main data source. Baseball-Reference is a cross-check.
 - Added park factors (`sportsim.mlb.parks`) from MLB Stats API home/road splits (`scrapers.mlbstats`): per outcome, up to 3 seasons, aware of venue changes and moved fences, shrunk by measured noise. `batting_ratings` / `pitching_ratings` are now park-neutral.
 
 ## 2026-12-20

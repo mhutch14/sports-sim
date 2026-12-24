@@ -24,7 +24,7 @@ def make_splits(seasons=(2024, 2025, 2026), hr_effect=None, spread=0.0, seed=1):
                 p = dict(BASE)
                 p["hr"] *= effects[i] if split == "home" else (effects.sum() - effects[i]) / 29
                 x = {o: rng.binomial(pa, v) for o, v in p.items()}
-                rows.append({"season": season, "team": f"T{i:02d}", "venue_id": 1000 + i, "venue": f"Park {i}",
+                rows.append({"season": season, "team_id": i, "team": f"T{i:02d}", "venue_id": 1000 + i, "venue": f"Park {i}",
                              "split": split, "g": 81, "pa": pa, "r": rng.normal(720, 35),
                              "h": x["1b"] + x["2b"] + x["3b"] + x["hr"], "doubles": x["2b"],
                              "triples": x["3b"], "hr": x["hr"], "bb": x["bb"], "so": x["so"], "hbp": x["hbp"]})
@@ -127,4 +127,4 @@ def test_stats_api_parsing():
     out = mlbstats.combine(teams, mlbstats.parse_splits(payload("plateAppearances", 80), "hitting"),
                            mlbstats.parse_splits(payload("battersFaced", 95), "pitching"))
     assert list(out["split"]) == ["home", "away"]
-    assert out.loc[0, "hr"] == 175 and out.loc[0, "pa"] == 6000 and out.loc[0, "g"] == 81
+    assert out.loc[0, "hr"] == 175 and out.loc[0, "team_id"] == 118 and out.loc[0, "pa"] == 6000 and out.loc[0, "g"] == 81

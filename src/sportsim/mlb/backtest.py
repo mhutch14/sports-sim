@@ -1,0 +1,311 @@
+"""
+Is the model any good? Check it against seasons it has not seen.
+
+    python -m sportsim.mlb.backtest games           # win probabilities for every 2025-26 game
+    python -m sportsim.mlb.backtest features        # the same, adding one feature at a time
+    python -m sportsim.mlb.backtest projections     # player projections vs simpler methods
+    python -m sportsim.mlb.backtest tune            # refit projection constants on 2021-2024
+
+How to read the games report. The sim is judged on its probabilities, not on how many
+winners it picks: single baseball games are close to coin flips.
+
+  * Log loss and Brier score: lower is better. Both punish confident mistakes.
+  * Rivals: "coin flip", "home team" (the usual home win rate for everyone) and "Elo" (a
+    standard team-strength rating from past results). A sim that can't beat Elo isn't
+    getting anything out of knowing the players.
+  * "sim + Elo" averages the two (see blend).
+  * Gain over a rival, with a 95% range from resampling days. If the range includes 0, the
+    difference could be luck.
+  * Calibration: of games given about 60%, did about 60% come in? The slope sums it up:
+    1 is right, below 1 is overconfident, above 1 is too timid.
+
+Every prediction uses only what was known before the game, plus the starting lineups and
+pitchers, which are announced a few hours ahead.
+"""
+
+import argparse
+from concurrent.futures import ProcessPoolExecutor
+
+import numpy as np
+import pandas as pd
+
+from sportsim.mlb import db, projections as proj
+from sportsim.mlb.ratings import BATTER_K, OUTCOMES
+from sportsim.mlb.sim import engine, setup
+
+TRAIN = (2021, 2022, 2023, 2024)
+TEST = (2025, 2026)
+
+# wOBA weights: the run value of each outcome, scaled to look like on-base percentage
+WOBA = pd.Series({"so": 0, "bb": .69, "hbp": .72, "1b": .88, "2b": 1.25, "3b": 1.58, "hr": 2.03, "out": 0})
+
+
+def woba(rates: pd.DataFrame) -> pd.Series:
+    return sum(rates[f"p_{o}"] * w for o, w in WOBA.items())
+
+
+# --------------------------------------------------------------------------- #
+# Projections
+# --------------------------------------------------------------------------- #
+def _fit_outcome(group: str, outcome: str, seasons, db_path=None) -> tuple:
+    """(decay, k, newcomer ratio, aging) giving the most likely next-season counts."""
+    data, new_x, new_exp = [], 0.0, 0.0
+    for s in seasons:
+        hist = proj.history(group, s, db_path=db_path)
+        actual, league = proj.neutral_counts(group, s, "final", db_path)
+        actual = actual[actual["pa"] > 0]
+        seen = set().union(*(h[1].index for h in hist))
+        new = actual[~actual.index.isin(seen)]
+        new_x += new[outcome].sum()
+        new_exp += new["pa"].sum() * league[outcome]
+        # scale to that season's league level: we are testing players, not league-wide drift
+        data.append((hist, actual, proj.years_from_peak(actual.index, s, db_path), league[outcome] / proj.league_now(hist)[outcome]))
+    newcomer = new_x / new_exp
+
+    def aging_for(decay, k):
+        """Slope of log(actual / projected) on age, from one Poisson-regression step."""
+        x, p, a = (np.concatenate(v) for v in zip(*(
+            (act[outcome], act["pa"] * drift * proj.project_outcome(h, act.index, outcome, decay, k, newcomer), age)
+            for h, act, age, drift in data)))
+        a = a - np.average(a, weights=p)
+        return float((a * (x - p)).sum() / (a**2 * p).sum())
+
+    def loss(decay, k):
+        total, aging = 0.0, aging_for(decay, k)
+        for hist, actual, age, drift in data:
+            p = proj.project_outcome(hist, actual.index, outcome, decay, k, newcomer, aging, age) * drift
+            p = np.clip(p, 1e-6, 1 - 1e-6)
+            x, n = actual[outcome].to_numpy(), actual["pa"].to_numpy()
+            total -= (x * np.log(p) + (n - x) * np.log(1 - p)).sum()
+        return total
+
+    grid = [(d, k) for d in (.4, .5, .6, .7, .8, .9, 1.0)
+            for k in (40, 60, 90, 130, 200, 300, 450, 700, 1000, 1500, 2500, 4000, 8000)]
+    decay, k = min(grid, key=lambda g: loss(*g))
+    return decay, k, round(float(newcomer), 3), round(aging_for(decay, k), 4)
+
+
+def tune(seasons=TRAIN, db_path=None) -> dict:
+    return {g: {o: _fit_outcome(g, o, seasons, db_path) for o in proj.EVENTS} for g in ("hitting", "pitching")}
+
+
+def projection_report(seasons=TEST, min_pa: int = 200, db_path=None) -> pd.DataFrame:
+    """
+    Error predicting next-season wOBA (in points, PA-weighted, park-neutral).
+    `luck` is the error a perfect projection would still make.
+    """
+    last_k = {**BATTER_K}
+    methods = {
+        "league average": {o: (0, 1e12, 1.0, 0.0) for o in proj.EVENTS},
+        "last season as is": {o: (1e-9, 1e-15, 1.0, 0.0) for o in proj.EVENTS},
+        "last season + k (ratings.py)": {o: (1e-9, last_k[o] * 1e-9, 1.0, 0.0) for o in proj.EVENTS},
+        "projections": None,
+    }
+    rows = []
+    for group in ("hitting", "pitching"):
+        for s in seasons:
+            actual, league = proj.neutral_counts(group, s, "final", db_path)
+            actual = actual[actual["pa"] >= min_pa]
+            rates = actual[OUTCOMES].div(actual["pa"], axis=0).add_prefix("p_")
+            target, w = woba(rates), actual["pa"]
+            luck = ((league * WOBA**2).sum() - (league * WOBA).sum() ** 2) / w
+            row = {"group": group, "season": s, "players": len(actual)}
+            for name, params in methods.items():
+                err = woba(proj.project(group, s, ids=actual.index, db_path=db_path, params=params)) - target
+                err -= np.average(err, weights=w)            # league-wide drift isn't a player error
+                row[name] = 1000 * np.sqrt(np.average(err**2, weights=w))
+            row["luck"] = 1000 * np.sqrt(np.average(luck, weights=w))
+            rows.append(row)
+    return pd.DataFrame(rows)
+
+
+# --------------------------------------------------------------------------- #
+# Games
+# --------------------------------------------------------------------------- #
+CHUNK = 500                          # games simulated together, to keep memory low
+
+
+def load_games(season: int, db_path=None) -> pd.DataFrame:
+    """Finished games with full lineups, in date order."""
+    g = db.query("SELECT * FROM games WHERE season = ? AND final = 1 ORDER BY date, game_pk", (season,), db_path=db_path)
+    full = [len(setup.ids(h)) == 9 and len(setup.ids(a)) == 9 for h, a in zip(g["home_lineup"], g["away_lineup"])]
+    return g[full].dropna(subset=["home_score", "away_score"]).reset_index(drop=True)
+
+
+def predict(season: int, features=setup.FEATURES, sims: int = 1000, db_path=None) -> pd.DataFrame:
+    """One row per game: simulated home win probability and expected runs, next to the real result."""
+    games = load_games(season, db_path)
+    chances, bf = setup.Season(season, features, db_path).prepare(games)
+    scores = np.concatenate([engine.simulate(chances[i:i + CHUNK], bf[i:i + CHUNK], sims, seed=i)
+                             for i in range(0, len(games), CHUNK)])
+    wins = (scores[..., 1] > scores[..., 0]).sum(axis=1)
+    return pd.DataFrame({
+        "season": season, "game_pk": games["game_pk"], "date": games["date"],
+        "p_home": (wins + 0.5) / (sims + 1),                 # never exactly 0 or 1
+        "runs": scores.sum(axis=2).mean(axis=1),
+        "home_win": (games["home_score"] > games["away_score"]).astype(int),
+        "actual_runs": games["home_score"] + games["away_score"],
+    })
+
+
+ELO_K, ELO_HOME, ELO_CARRY = 4, 24, 2 / 3      # standard baseball Elo settings, not tuned here
+
+
+def elo_chance(home_rating: float, away_rating: float) -> float:
+    return 1 / (1 + 10 ** (-(home_rating + ELO_HOME - away_rating) / 400))
+
+
+def elo(seasons, before: str = "9999", db_path=None) -> tuple:
+    """
+    Home win probability from team results alone, starting from the oldest season loaded.
+    Returns (one row per game in `seasons`, ratings by team id after all games before `before`).
+    """
+    g = db.query("""SELECT season, game_pk, home_id, away_id, home_score, away_score FROM games
+                    WHERE final = 1 AND home_score <> away_score AND date < ? ORDER BY date, game_pk""",
+                 (before,), db_path=db_path)
+    rating, year, out = {}, None, []
+    for r in g.itertuples():
+        if r.season != year:
+            year = r.season
+            rating = {t: 1500 + ELO_CARRY * (v - 1500) for t, v in rating.items()}
+        h, a = rating.get(r.home_id, 1500), rating.get(r.away_id, 1500)
+        p = elo_chance(h, a)
+        won = r.home_score > r.away_score
+        rating[r.home_id], rating[r.away_id] = h + ELO_K * (won - p), a - ELO_K * (won - p)
+        if r.season in seasons:
+            out.append((r.game_pk, p))
+    return pd.DataFrame(out, columns=["game_pk", "elo"]), rating
+
+
+BLEND_STRETCH = 1.2
+
+
+def blend(p_sim, p_elo):
+    """
+    Average of sim and Elo (in log-odds), stretched because averaging two half-informed
+    opinions is too timid. The sim knows the players; Elo picks up what it misses (fielding,
+    base-running, depth). Equal weights and the stretch were set on 2023-2024.
+    """
+    z = BLEND_STRETCH * (np.log(p_sim / (1 - p_sim)) + np.log(p_elo / (1 - p_elo))) / 2
+    return 1 / (1 + np.exp(-z))
+
+
+def home_rate(season: int, db_path=None) -> float:
+    """Share of games won by the home team in the 3 seasons before."""
+    return float(db.query("""SELECT AVG(home_score > away_score) AS p FROM games
+                             WHERE final = 1 AND season BETWEEN ? AND ?""", (season - 3, season - 1), db_path=db_path)["p"][0])
+
+
+def log_loss(p, y):
+    return -(y * np.log(p) + (1 - y) * np.log(1 - p))
+
+
+def brier(p, y):
+    return (p - y) ** 2
+
+
+def calibration_slope(p, y) -> float:
+    """Slope of a logistic regression of the result on the predicted log-odds."""
+    x = np.log(p / (1 - p))
+    X, w = np.column_stack([np.ones_like(x), x]), np.zeros(2)
+    for _ in range(25):
+        q = 1 / (1 + np.exp(-X @ w))
+        w += np.linalg.solve((X * (q * (1 - q))[:, None]).T @ X, X.T @ (y - q))
+    return float(w[1])
+
+
+def gain_range(better, worse, days, rounds: int = 2000, seed: int = 0) -> tuple:
+    """Mean improvement in loss, with a 95% range from resampling whole days."""
+    d = pd.DataFrame({"gain": np.asarray(worse) - np.asarray(better), "day": np.asarray(days)}).groupby("day")["gain"].agg(["sum", "size"])
+    pick = np.random.default_rng(seed).integers(0, len(d), (rounds, len(d)))
+    means = d["sum"].to_numpy()[pick].sum(1) / d["size"].to_numpy()[pick].sum(1)
+    return d["sum"].sum() / d["size"].sum(), *np.percentile(means, [2.5, 97.5])
+
+
+def calibration_table(p, y, edges=(0, .35, .4, .45, .5, .55, .6, .65, 1)) -> pd.DataFrame:
+    d = pd.DataFrame({"p": p, "y": y})
+    d["band"] = pd.cut(d["p"], edges, labels=[f"{a:.0%}-{b:.0%}" for a, b in zip(edges, edges[1:])])
+    t = d.groupby("band", observed=True).agg(games=("y", "size"), predicted=("p", "mean"), won=("y", "mean"))
+    t["luck +/-"] = 1.96 * np.sqrt(t["predicted"] * (1 - t["predicted"]) / t["games"])
+    return t
+
+
+def _predict(args):
+    return predict(*args)
+
+
+def predict_many(jobs: list) -> list:
+    with ProcessPoolExecutor(max_workers=min(4, len(jobs))) as pool:
+        return list(pool.map(_predict, jobs))
+
+
+def add_rivals(pred: pd.DataFrame, db_path=None) -> pd.DataFrame:
+    seasons = sorted(pred["season"].unique())
+    pred = pred.merge(elo(seasons, db_path=db_path)[0], on="game_pk", how="inner")
+    pred["home team"] = pred["season"].map({s: home_rate(int(s), db_path) for s in seasons})
+    pred["coin flip"] = 0.5
+    pred["blend"] = blend(pred["p_home"], pred["elo"])
+    return pred
+
+
+def score_table(pred: pd.DataFrame, columns: dict) -> pd.DataFrame:
+    y = pred["home_win"].to_numpy(float)
+    return pd.DataFrame({name: {"log loss": log_loss(pred[c], y).mean(), "Brier": brier(pred[c], y).mean(),
+                                "winners picked": ((pred[c] > 0.5) == (y == 1)).mean()}
+                         for name, c in columns.items()}).T
+
+
+def games_report(seasons=TEST, sims: int = 1000):
+    pred = add_rivals(pd.concat(predict_many([(s, setup.FEATURES, sims) for s in seasons]), ignore_index=True))
+    y = pred["home_win"].to_numpy(float)
+    print(f"{len(pred)} games, seasons {', '.join(map(str, seasons))}, {sims} sims each\n")
+    print(score_table(pred, {"sim + Elo": "blend", "sim": "p_home", "Elo": "elo", "home team": "home team", "coin flip": "coin flip"}).round(4).to_string())
+    print("\nImprovement in log loss (x1000), with 95% range:")
+    for ours, rival in (("p_home", "home team"), ("p_home", "elo"), ("blend", "elo")):
+        gain, lo, hi = gain_range(log_loss(pred[ours], y), log_loss(pred[rival], y), pred["date"])
+        name = {"p_home": "sim", "blend": "sim + Elo"}[ours]
+        print(f"  {name + ' over ' + rival:22} {1000 * gain:+.1f}  ({1000 * lo:+.1f} to {1000 * hi:+.1f})")
+    for ours, name in (("p_home", "sim"), ("blend", "sim + Elo")):
+        print(f"\nCalibration, {name} (slope {calibration_slope(pred[ours].to_numpy(), y):.2f}):")
+        print((100 * calibration_table(pred[ours], y)).assign(games=lambda t: t["games"] / 100).round(1).to_string())
+    print(f"\nRuns per game: sim {pred['runs'].mean():.2f}, real {pred['actual_runs'].mean():.2f}; "
+          f"correlation {pred['runs'].corr(pred['actual_runs']):.2f}")
+    return pred
+
+
+def features_report(seasons=TEST, sims: int = 1000):
+    steps = [setup.FEATURES[:n] for n in range(len(setup.FEATURES) + 1)]
+    preds = predict_many([(s, f, sims) for f in steps for s in seasons])
+    n = len(seasons)
+    print(f"Seasons {', '.join(map(str, seasons))}. Each line adds one feature to the ones above.")
+    before = None
+    for i, f in enumerate(steps):
+        d = pd.concat(preds[i * n:(i + 1) * n], ignore_index=True)
+        loss = log_loss(d["p_home"], d["home_win"])
+        line = f"  {'+ ' + f[-1] if f else 'home field only':18} log loss {loss.mean():.4f}  Brier {brier(d['p_home'], d['home_win']).mean():.4f}"
+        if before is not None:
+            line += "   gain x1000: {:+.1f} ({:+.1f} to {:+.1f})".format(*(1000 * v for v in gain_range(loss, before, d["date"])))
+        print(line + f"   runs corr {d['runs'].corr(d['actual_runs']):.3f}")
+        before = loss
+
+
+# --------------------------------------------------------------------------- #
+def main():
+    ap = argparse.ArgumentParser(description="Check the model against real results")
+    ap.add_argument("what", choices=["games", "features", "projections", "tune"])
+    ap.add_argument("--seasons", type=int, nargs="+", default=list(TEST))
+    ap.add_argument("--sims", type=int, default=1000, help="simulations per game")
+    args = ap.parse_args()
+    if args.what == "tune":
+        for group, params in tune().items():
+            print(f'    "{group}": {params},')
+    elif args.what == "projections":
+        print(projection_report(args.seasons).round(1).T.to_string(header=False))
+    elif args.what == "games":
+        games_report(args.seasons, args.sims)
+    else:
+        features_report(args.seasons, args.sims)
+
+
+if __name__ == "__main__":
+    main()

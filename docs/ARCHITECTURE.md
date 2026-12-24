@@ -45,5 +45,12 @@ src/sportsim/
     ├── db.py            CSVs → SQLite, season totals, query helper
     ├── parks.py         home/road splits → park factors; neutralize ratings, apply a park
     ├── ratings.py       season totals → per-PA outcome rates (league_rates, *_ratings tables)
-    └── sim/             (empty) game engine goes here
+    ├── projections.py   3 past seasons + this one so far → expected rates per player
+    ├── matchup.py       batter × pitcher × handedness → chances for one plate appearance
+    ├── backtest.py      judge probabilities against real games (see BACKTEST.md)
+    ├── crosscheck.py    Stats API vs Baseball-Reference totals
+    └── sim/
+        ├── setup.py     who plays: lineups, starters, bullpens, park, home field
+        ├── engine.py    plays the games
+        └── transitions.csv   how runners move on each outcome, counted from 900 real games
 ```

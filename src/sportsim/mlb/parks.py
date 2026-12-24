@@ -48,10 +48,14 @@ REMODELED = {
 }
 
 
-def usable_splits(splits: pd.DataFrame, season: int) -> pd.DataFrame:
-    """Rows that describe the parks in use in `season`: same venue, same fences, last 3 years."""
+def usable_splits(splits: pd.DataFrame, season: int, before: bool = False) -> pd.DataFrame:
+    """
+    Rows that describe the parks in use in `season`: same venue, same fences, last 3 years.
+    before=True leaves out `season` itself: what was known on opening day.
+    """
     now = splits[splits["season"] == season]
-    recent = splits[splits["season"].between(season - MAX_YEARS + 1, season)
+    last = season - 1 if before else season
+    recent = splits[splits["season"].between(last - MAX_YEARS + 1, last)
                     & splits["venue_id"].isin(now["venue_id"])]
     since = recent["venue_id"].map(REMODELED).fillna(0)
     # A remodel only matters once it has happened (2025 factors may use the old Kauffman)
@@ -71,16 +75,20 @@ def _shrunk_factor(home_n, home_x, road_n, road_x, n_teams: int, dispersion=1.0)
     return np.exp((log_pf - center) * real / (real + noise))
 
 
-def park_factors(splits: pd.DataFrame, season: int) -> pd.DataFrame:
-    """One row per team for `season`. `splits` may hold many seasons."""
-    use = usable_splits(splits, season).copy()
+def park_factors(splits: pd.DataFrame, season: int, before: bool = False) -> pd.DataFrame:
+    """
+    One row per team for `season`. `splits` may hold many seasons.
+    With before=True (see usable_splits), parks with no history are left out.
+    """
+    use = usable_splits(splits, season, before).copy()
     use["1b"] = use["h"] - use["doubles"] - use["triples"] - use["hr"]
     use = use.rename(columns={"doubles": "2b", "triples": "3b"})
     counts = ["g", "pa", "r", *PARK_OUTCOMES]
     pooled = use.groupby(["venue_id", "split"])[counts].sum().unstack("split")
 
     teams = splits[(splits["season"] == season) & (splits["split"] == "home")]
-    out = teams[["season", "team", "venue_id", "venue"]].sort_values("team").reset_index(drop=True)
+    teams = teams[teams["venue_id"].isin(use["venue_id"])]
+    out = teams[["season", "team_id", "team", "venue_id", "venue"]].sort_values("team").reset_index(drop=True)
     pooled = pooled.loc[out["venue_id"]].reset_index(drop=True)
     years = use.groupby("venue_id")["season"].nunique()
     out["years"] = out["venue_id"].map(years)

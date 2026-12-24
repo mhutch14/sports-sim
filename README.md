@@ -6,13 +6,12 @@ A game simulator for different sports, driven by real player and team data. **ML
 
 | Area | Status |
 |---|---|
-| MLB data: Baseball-Reference scraper | ✅ Working (team + player season stats, 40-man rosters) |
-| MLB database: SQLite (`data/sportsim.db`) | ✅ Working (season totals, handedness) |
-| MLB ratings: per-PA outcome rates | ✅ Working (regressed to league average, park-neutral) |
-| MLB park factors | ✅ Working (per outcome, up to 3 seasons) |
-| MLB data: MLB Stats API (live rosters) | ⏳ Planned |
-| MLB sim engine (plate appearance → game) | ⏳ Planned |
-| Season / series simulation | ⏳ Planned |
+| Data: MLB Stats API (main source) | ✅ Player stats, splits, lineups, rosters, results |
+| Data: Baseball-Reference | ✅ Cross-check, and `ratings.py` |
+| Park factors, handedness, projections | ✅ Working |
+| Game engine with lineups and bullpens | ✅ Working |
+| Backtest | ✅ Well calibrated; sim + Elo beats Elo alone on 2025-26 ([results](docs/BACKTEST.md)) |
+| Box scores, season simulation | ⏳ Planned |
 | Other sports | 💭 Later |
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) for the full plan.
@@ -21,13 +20,14 @@ See [docs/ROADMAP.md](docs/ROADMAP.md) for the full plan.
 
 ```mermaid
 flowchart LR
-    A[Baseball-Reference] -->|scrapers/bref.py| B[(data/mlb/2026/*.csv)]
-    C[MLB Stats API] -.->|planned| B
+    A[MLB Stats API] -->|scrapers/mlbstats.py| B[(data/mlb/SEASON/*.csv)]
+    X[Baseball-Reference] -.->|cross-check| B
     B -->|db.py build| DB[(data/sportsim.db)]
-    DB -->|ratings.py| D[Player outcome rates]
-    D --> E[Plate-appearance model]
-    E --> F[Game sim]
-    F --> G[Season / series sim]
+    DB --> P[projections.py + parks.py]
+    P --> S[sim/setup.py: lineups, starters, bullpens, matchup.py]
+    S --> E[sim/engine.py]
+    E --> R[win probability]
+    R --> T[backtest.py]
 ```
 
 More detail in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
@@ -42,22 +42,34 @@ source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
 ```
 
-## Get the data
+## Simulate a game
+
+```bash
+python -m sportsim.mlb.scrapers.mlbstats --years 9     # download 2018-2026, ~10 minutes, once
+python -m sportsim.mlb.db build
+python -m sportsim.mlb.sim NYY BOS                     # away team first, then home
+python -m sportsim.mlb.sim NYY BOS --date 2026-08-15   # as things stood on that date
+```
+
+During a season, add `--refresh --years 1` to the download to get the latest stats. The date defaults to the day after the last game loaded.
+
+## Check how good it is
+
+```bash
+python -m sportsim.mlb.backtest games
+```
+
+See [docs/BACKTEST.md](docs/BACKTEST.md) for the results and how to read them.
+
+## Baseball-Reference (optional)
 
 ```bash
 python -m sportsim.mlb.scrapers.bref              # 2026 season, ~2 minutes
-python -m sportsim.mlb.scrapers.bref --rosters    # + 40-man rosters
-python -m sportsim.mlb.scrapers.mlbstats          # home/road splits for park factors, 3 seasons
-```
-
-Then load them into the database (this also builds the player ratings):
-
-```bash
 python -m sportsim.mlb.db build
-python -m sportsim.mlb.db query "SELECT name, teams, hr, ops FROM batting_totals ORDER BY hr DESC LIMIT 10"
+python -m sportsim.mlb.crosscheck                 # do the two sources agree?
 ```
 
-The CSVs go to `data/mlb/<season>/` and the database to `data/sportsim.db`; see [docs/DATABASE.md](docs/DATABASE.md) for the tables and example queries. Data is **not committed to git**; each machine scrapes its own copy (see [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md) for why and for the site's rate limits).
+The CSVs go to `data/mlb/<season>/` and the database to `data/sportsim.db`; see [docs/DATABASE.md](docs/DATABASE.md) for the tables. Data is **not committed to git**; each machine downloads its own copy (see [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md)).
 
 ## Run the tests
 
@@ -73,11 +85,14 @@ Tests also run automatically on GitHub every time you push.
 sports-sim/
 ├── src/sportsim/          # the Python package
 │   └── mlb/
-│       ├── scrapers/      # data collection (bref.py)
+│       ├── scrapers/      # data collection (mlbstats.py, bref.py)
 │       ├── db.py          # CSV → SQLite loader + query helper
 │       ├── parks.py       # home/road splits → park factors
+│       ├── projections.py # what each player is expected to do next
+│       ├── matchup.py     # batter vs pitcher, handedness
+│       ├── backtest.py    # is it any good?
 │       ├── ratings.py     # season totals → per-PA outcome rates
-│       └── sim/           # simulation engine (coming)
+│       └── sim/           # setup.py (who plays), engine.py (the game)
 ├── tests/                 # pytest tests (offline, no network)
 ├── data/                  # scraped data + page cache (git-ignored)
 ├── docs/                  # roadmap, architecture, database, data sources, git guide

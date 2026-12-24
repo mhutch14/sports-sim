@@ -57,6 +57,20 @@ Each row adds up to 1. `league_rates` has one row per season (the league average
 
 **Pitchers:** the scraped pitching table has hits and HR allowed but not doubles or triples, so a pitcher's non-HR hits are rated together and split into 1B / 2B / 3B using that season's league mix.
 
+## MLB Stats API tables (used by the sim)
+
+Players are keyed by `mlb_id`, teams by `team_id`. These are different ids from Baseball-Reference's `player_id`.
+
+| Table | One row per |
+|---|---|
+| `player_stats` | player, season, `grp` (hitting / pitching) and `as_of` (`final`, or a start-of-month snapshot of the season so far) |
+| `platoon` | batter, season and `vs` (L / R pitchers) |
+| `people` | player and season: bats, throws, birth date, position |
+| `games` | game: score, starting pitchers, lineups in batting order |
+| `actives` | player on a team's active roster at `as_of` |
+
+Always filter `player_stats` on `as_of`, or players are counted several times.
+
 ## Park factors: `park_splits`, `park_factors`
 
 Built by `sportsim.mlb.parks` during `db build`, if you've run `python -m sportsim.mlb.scrapers.mlbstats`. Without it, ratings still build and have `park_adjusted = 0`.
