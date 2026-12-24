@@ -85,7 +85,7 @@ Tests also run automatically on GitHub every time you push.
 sports-sim/
 ├── src/sportsim/          # the Python package
 │   └── mlb/
-│       ├── scrapers/      # data collection (mlbstats.py, bref.py)
+│       ├── scrapers/      # data collection (mlbstats.py, savant.py, bref.py)
 │       ├── db.py          # CSV → SQLite loader + query helper
 │       ├── parks.py       # home/road splits → park factors
 │       ├── projections.py # what each player is expected to do next

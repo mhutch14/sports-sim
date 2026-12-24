@@ -13,6 +13,10 @@ outcome, per player:
  4. Mix in k PA of a prior. For players with a track record the prior is league average.
     For newcomers it is how newcomers really perform, which is worse than average.
 
+ 5. Pitchers only: adjust for pitch quality (velocity, whiffs, ground balls, ...) and for
+    being a starter. Results allowed are mostly luck; these are mostly skill. Pitch quality
+    comes from past seasons only, even during a season.
+
 decay, k and the newcomer prior differ by outcome and were fitted on 2021-2024 with
 `python -m sportsim.mlb.backtest tune`; 2025 and 2026 were kept aside for testing.
 """
@@ -28,6 +32,7 @@ from sportsim.mlb.ratings import OUTCOMES, RATE_COLS, batting_outcomes
 
 EVENTS = OUTCOMES[:-1]               # everything but "out", which is whatever is left
 YEARS_BACK = 3
+PITCH_WEIGHTS_FILE = Path(__file__).with_name("pitch_weights.csv")
 NEWCOMER_PA = 600                    # with this much (weighted) history the newcomer prior is gone
 
 # outcome: (decay, k, newcomer rate relative to league, change per year of age)
@@ -64,6 +69,8 @@ def _tables(db_path) -> dict:
     return {
         "stats": stats,
         "parks": db.query("SELECT * FROM park_factors", db_path=db_path),
+        "pitches": (db.query("SELECT * FROM pitch_quality", db_path=db_path)
+                    if db.has_table("pitch_quality", db_path) else None),
         "born": pd.to_datetime(db.query("SELECT mlb_id, MAX(birth_date) AS d FROM people GROUP BY mlb_id",
                                         db_path=db_path).set_index("mlb_id")["d"]).dt.year,
     }
@@ -135,7 +142,8 @@ def project_outcome(hist: list, ids: pd.Index, outcome: str, decay: float, k: fl
     return (x + k * prior) / (n + k) * np.exp(aging * age)
 
 
-def project(group: str, season: int, as_of: str = None, ids=None, db_path: Path = None, params: dict = None) -> pd.DataFrame:
+def project(group: str, season: int, as_of: str = None, ids=None, db_path: Path = None, params: dict = None,
+            pitch_quality: bool = True) -> pd.DataFrame:
     """
     Park-neutral projected rates (p_so ... p_out), indexed by mlb_id.
     group: "hitting" or "pitching". as_of: a snapshot date such as "2026-06-01".
@@ -148,5 +156,58 @@ def project(group: str, season: int, as_of: str = None, ids=None, db_path: Path 
     ids = pd.Index(ids, name="mlb_id")
     age = years_from_peak(ids, season, db_path)
     out = pd.DataFrame({f"p_{o}": project_outcome(hist, ids, o, *params[o], age) for o in EVENTS}, index=ids)
+    if group == "pitching" and pitch_quality:
+        z = pitch_features(ids, season, db_path)
+        if z is not None:
+            out *= np.exp(z[PITCH_FEATURES].to_numpy() @ pitch_weights().loc[EVENTS, PITCH_FEATURES].to_numpy().T)
     out["p_out"] = 1 - out.sum(axis=1)
     return out[RATE_COLS]
+
+
+# --------------------------------------------------------------------------- #
+# Pitch quality
+# --------------------------------------------------------------------------- #
+# Batters faced of league average mixed in: velocity is known almost at once, contact
+# quality takes most of a season. Rough values, not tuned.
+PITCH_K = {"whiff": 60, "zone_whiff": 100, "chase": 100, "first_strike": 150, "edge": 200, "velocity": 15,
+           "ground_ball": 100, "fly_ball": 100, "exit_velocity": 300, "barrel": 400, "contact_quality": 500}
+PITCH_DECAY = 0.6
+PITCH_FEATURES = [*PITCH_K, "starter"]
+AVG_START_SHARE = 0.3
+
+
+@lru_cache(maxsize=1)
+def pitch_weights() -> pd.DataFrame:
+    """[outcome, feature]: change in log rate per standard deviation. Written by `backtest tune`."""
+    return pd.read_csv(PITCH_WEIGHTS_FILE, index_col="outcome")
+
+
+def pitch_features(ids: pd.Index, season: int, db_path: Path = None):
+    """
+    Each pitcher's pitch quality over the 3 seasons before `season`, in standard deviations
+    from that season's average (0 for anyone unknown), plus his share of games started.
+    None if pitch_quality isn't loaded.
+    """
+    t = _tables(db_path)
+    if t["pitches"] is None:
+        return None
+    out = pd.DataFrame(index=ids)
+    seasons = {b: d.set_index("mlb_id") for b in range(1, YEARS_BACK + 1)
+               if len(d := t["pitches"][t["pitches"]["season"] == season - b])}
+    if not seasons:
+        return None
+    for f, k in PITCH_K.items():
+        total, n = np.zeros(len(ids)), np.zeros(len(ids))
+        for back, d in seasons.items():
+            d = d[d[f].notna() & (d["pa"] > 0)]
+            mean = np.average(d[f], weights=d["pa"])
+            sd = np.sqrt(np.average((d[f] - mean) ** 2, weights=d["pa"]))
+            w = d["pa"] * PITCH_DECAY ** (back - 1)
+            total += ((d[f] - mean) / sd * w).reindex(ids).fillna(0).to_numpy()
+            n += w.reindex(ids).fillna(0).to_numpy()
+        out[f] = total / (n + k)
+    s = t["stats"]
+    s = s[(s["grp"] == "pitching") & (s["as_of"] == "final") & s["season"].between(season - 2, season - 1)]
+    g = s.groupby("mlb_id")[["g", "gs"]].sum()
+    out["starter"] = (g["gs"] / g["g"]).reindex(ids).fillna(AVG_START_SHARE) - AVG_START_SHARE
+    return out

@@ -8,6 +8,19 @@ It is the main source because it has what the sim needs and Baseball-Reference's
 
 `src/sportsim/mlb/sim/transitions.csv` (how runners advance) was counted from the play-by-play of 900 randomly chosen 2024 games.
 
+## Baseball Savant (pitch quality)
+
+One CSV per season from MLB's Statcast site, downloaded by `scrapers/savant.py` as part of `mlbstats`: velocity, whiffs, chases, ground balls and contact quality for each pitcher.
+
+## Betting lines
+
+| Source | Verdict |
+|---|---|
+| [Bet Better on Mendeley Data](https://data.mendeley.com/datasets/5mygfmbjsj/1) | **Used.** Free, CC BY 4.0 (credit Bet Better, doi:10.17632/5mygfmbjsj.1). MLB closing odds for 2026 only, margin removed. |
+| [The Odds API](https://the-odds-api.com/historical-odds-data/) | Best paid option: history from mid-2020. Its terms allow storing and analysing the data, not reselling it. |
+| Kalshi, Polymarket | Not used: terms look restrictive for this purpose. |
+| Scraped sportsbook sites | Not used: no clear right to the data. |
+
 ## Baseball-Reference (cross-check)
 
 | | |

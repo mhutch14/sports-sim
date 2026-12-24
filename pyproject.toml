@@ -23,6 +23,7 @@ dev = ["pytest>=8.0"]
 where = ["src"]
 
 [tool.setuptools.package-data]
+"sportsim.mlb" = ["*.csv"]
 "sportsim.mlb.sim" = ["*.csv"]
 
 [tool.pytest.ini_options]

@@ -7,6 +7,7 @@ For each season it saves these CSVs in data/mlb/<season>/ (then run `db build`):
     player_stats_<season>.csv   every player's outcome counts, for the full season
                                 (as_of = "final") and up to the start of each month
     platoon_<season>.csv        batters' counts vs left- and right-handed pitchers
+    pitch_quality_<season>.csv  pitchers' velocity, whiffs, ground balls... (from Baseball Savant)
     people_<season>.csv         bats / throws / birth date
     games_<season>.csv          every game: score, starting pitchers, starting lineups
     actives_<season>.csv        active rosters at the start of each month
@@ -29,6 +30,8 @@ from pathlib import Path
 
 import pandas as pd
 import requests
+
+from sportsim.mlb.scrapers.savant import scrape_pitch_quality
 
 BASE = "https://statsapi.mlb.com/api/v1"
 DELAY_SECONDS = 0.5
@@ -201,7 +204,7 @@ def scrape_actives(season: int) -> pd.DataFrame:
 
 
 SCRAPES = {"park_splits": scrape_parks, "player_stats": scrape_players, "platoon": scrape_platoon,
-           "people": scrape_people, "games": scrape_games, "actives": scrape_actives}
+           "pitch_quality": scrape_pitch_quality, "people": scrape_people, "games": scrape_games, "actives": scrape_actives}
 
 
 def scrape_season(season: int, csv_root: Path = None, refresh: bool = False, rosters: bool = True) -> list:

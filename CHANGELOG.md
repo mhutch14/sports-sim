@@ -3,6 +3,8 @@
 Newest first. Add a line here whenever you finish something worth remembering.
 
 ## 2026-12-24
+- Pitcher projections now use pitch quality (velocity, whiffs, ground balls...) from Baseball Savant. Error on 2025-2026 is 1.3 and 2.6 wOBA points lower; no measurable change in game predictions.
+- Added a comparison with sportsbooks' closing odds (`sportsim.mlb.odds`, `backtest market`). The odds file must be downloaded by hand, see docs/BACKTEST.md.
 - Added the game simulator (`python -m sportsim.mlb.sim NYY BOS`): multi-year projections with aging, batter-vs-pitcher matchups with handedness, real lineups, starters and active bullpens, and an engine whose base-running was measured from 900 real games.
 - Added a backtest that judges win probabilities on unseen seasons, against Elo and home-field baselines. See docs/BACKTEST.md.
 - The MLB Stats API is now the main data source. Baseball-Reference is a cross-check.

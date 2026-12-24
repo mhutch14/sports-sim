@@ -47,8 +47,8 @@ flowchart LR
 - [x] Multi-year projections with aging and newcomer priors (`projections.py`)
 
 ## Ideas, best first
-- [ ] Compare with betting lines
-- [ ] Better pitcher projections (pitch-level data)
+- [ ] Compare with betting lines (code done, odds file still to be downloaded: [BACKTEST.md](BACKTEST.md))
+- [x] Better pitcher projections (pitch-level data)
 - [ ] Team fielding and base-running (what Elo currently adds)
 - [ ] Bullpen availability (who pitched yesterday), weather
 
