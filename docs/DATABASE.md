@@ -82,7 +82,7 @@ Players are keyed by `mlb_id`, teams by `team_id`. These are different ids from 
 
 Always filter `player_stats` on `as_of`, or players are counted several times.
 
-## Park factors: `park_splits`, `park_factors`
+## Park factors: `park_splits`, `park_sides`, `park_factors`
 
 Built by `sportsim.mlb.parks` during `db build`, if you've run `python -m sportsim.mlb.scrapers.mlbstats`. Without it, ratings still build and have `park_adjusted = 0`.
 
@@ -93,7 +93,9 @@ Built by `sportsim.mlb.parks` during `db build`, if you've run `python -m sports
 - **Shrinkage:** each outcome is pulled toward 1.00 by how noisy it is, measured from the spread between parks.
 - **Ratings are park-neutral:** half of a player's season is in his home park, so `(1 + pf) / 2` is divided out. The sim should call `parks.apply_park(rates, factors)` for the park being played in.
 - **Checked against** MLB's published 2024-26 Statcast factors (26 parks with 3 seasons): correlation 0.93 runs, 0.94 HR, 0.94 2B, 0.97 3B, 0.90 1B, 0.87 SO, 0.66 BB.
-- **Limits:** not split by batter handedness, and roof status only counts through its effect on temperature and wind (`weather.py`).
+- **By batter side:** `pf_hr_l` and `pf_hr_r` (same for the other outcomes) are the factors for batters standing on the left and on the right, from `park_sides`. Only the gap between the two sides comes from the split, shrunk by its own noise, so the overall factor doesn't move and a park with no clear gap has two (nearly) equal numbers. Hit batters aren't split. For 2024 the home run gap has a standard deviation of only 3% between parks, triples 13%. The gaps correlate 0.69-0.89 with MLB's published ones for 2022-24; singles come out with no gap at all.
+- **Who gets which:** hitters' stats are corrected for the side they bat from, pitchers' for the mix they face. In a game, switch hitters bat opposite the pitcher. The Baseball-Reference ratings (`ratings.py`) still use the overall factor.
+- **Limits:** roof status only counts through its effect on temperature and wind (`weather.py`).
 
 ## `batting` vs `batting_totals`
 
