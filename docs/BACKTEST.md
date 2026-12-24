@@ -9,34 +9,35 @@ python -m sportsim.mlb.backtest games                 # the scoreboard, ~1 minut
 python -m sportsim.mlb.backtest market                # against sportsbooks; needs odds, see below
 python -m sportsim.mlb.backtest features --seasons 2023 2024    # what each feature adds
 python -m sportsim.mlb.backtest projections           # player projections alone
+python -m sportsim.mlb.season --check 2025 2026       # projected standings
 ```
 
 ## Ground rules
 - **No peeking.** A game is predicted from past seasons plus the latest start-of-month snapshot. Park factors, handedness and home-field effects come from earlier seasons.
 - **Lineups and starters are the real ones.** They are announced a few hours before a game, so results describe predictions made at that point, not days ahead.
-- **Tune on old seasons, test on new ones.** Projection constants were fitted on 2021-2024, and the Elo blend on 2023-2024. 2025 and 2026 have been scored three times: for the first version, after adding pitch quality, and after adding fielding, running and tired bullpens. If you change the model, compare on 2023-2024 first. Every time you tune against 2025-2026, they become less of a test.
+- **Tune on old seasons, test on new ones.** Projection constants were fitted on 2021-2024, and the Elo blend on 2023-2024. 2025 and 2026 have been scored four times: for the first version, and after adding pitch quality, then fielding, running and tired bullpens, then weather. If you change the model, compare on 2023-2024 first. Every time you tune against 2025-2026, they become less of a test.
 
 ## Results on 2025-2026 (4,859 games)
 
 | | Log loss | Brier | Winners picked |
 |---|---|---|---|
-| **sim + Elo** | **0.6790** | **0.2431** | 55.6% |
+| **sim + Elo** | **0.6797** | **0.2434** | 56.2% |
 | Elo (team results only) | 0.6817 | 0.2444 | 56.3% |
-| sim | 0.6811 | 0.2441 | 55.3% |
+| sim | 0.6823 | 0.2447 | 54.7% |
 | always the usual home win rate | 0.6908 | 0.2488 | 53.6% |
 | coin flip | 0.6931 | 0.2500 | 46.4% |
 
-Lower is better for log loss and Brier. With 1,000 simulations per game, the sim's log loss moves by about 0.0005 from run to run. This run was a lucky one: with 4,000 the sim scores 0.6816 and sim + Elo 0.6794.
+Lower is better for log loss and Brier. These use 2,000 simulations per game. With the default 1,000, the sim's log loss moves by about 0.0005 from run to run, so don't read anything into smaller changes.
 
 Improvement in log loss x1000, with 95% range:
 
 | | Gain |
 |---|---|
-| sim over home win rate | +9.7 (+5.5 to +14.2) |
-| sim over Elo | +0.6 (-2.7 to +4.0): a tie |
-| sim + Elo over Elo | +2.7 (+0.7 to +4.7) |
+| sim over home win rate | +8.5 (+4.4 to +12.9) |
+| sim over Elo | -0.6 (-3.7 to +2.8): a tie |
+| sim + Elo over Elo | +2.0 (+0.1 to +3.9) |
 
-**Calibration** slope: 0.89 for the sim, 0.99 for sim + Elo (1 is perfect, below 1 is overconfident). The sim alone was at 1.01 before pitch quality was added, so its favourites are now a little too strong. Use sim + Elo for probabilities.
+**Calibration** slope: 0.86 for the sim, 0.96 for sim + Elo (1 is perfect, below 1 is overconfident). The sim alone was at 1.01 before pitch quality was added, so its favourites are now a little too strong. Use sim + Elo for probabilities.
 
 ## Pitcher projections
 
@@ -68,8 +69,34 @@ Gain in log loss x1000 over the model without them:
 Small, but the same size in both periods. Tired bullpens add nothing measurable to game predictions, even though the effect on who pitches is large. 2023-24 used 2,000 simulations per game and 2025-26 used 4,000, to keep simulation noise down.
 
 - **Player values** predict the next season with 16-28% less error than calling everyone average (fitted on 2021-2024).
-- **Positions are inferred** from the lineup and where players fielded before. Against 60 box scores from 2024, the catcher was right 97% of the time but the DH only 53%, which blurs the fielding effect.
+- **Positions are inferred** from the lineup and where players fielded before. Against 60 box scores from 2024, the catcher was right 97% of the time but the DH only 53%. That turns out not to matter: over 2023-24, real positions predicted the hits a defense allowed no better than inferred ones. Past games now use the real positions anyway.
 - **Relievers:** the day after 26+ pitches, a reliever's odds of pitching fall by 94%; after 1-15 pitches, by 67% (fitted on 2023-2024).
+
+## Weather and total runs
+
+Fitted on 2018-2022, comparing games at the same park in the same season: 10 degrees F warmer means 8% more home runs, 2% more singles and doubles and 4% fewer walks. 10 mph of wind blowing out means 7% more home runs. A league-wide correction (`LEVEL` in `setup.py`, fitted on 2023-24) also takes out projections that were 1-2% too kind to hitters.
+
+| 2025-26, unseen | Before | After |
+|---|---|---|
+| average total runs (real: 8.93) | 9.21 | 9.06 |
+| correlation with real totals | 0.130 | 0.155 |
+| gain in squared error | | +0.22 (+0.11 to +0.33) |
+| gain in log loss x1000, sim | | -0.5 (-1.2 to +0.2) |
+| gain in log loss x1000, sim + Elo | | -0.3 (-0.7 to +0.2) |
+
+**Better at totals, no better at picking winners** (both teams play in the same weather). Win odds came out very slightly worse here and on 2023-24, within what luck allows. The weather on file was measured at first pitch, so real predictions from a forecast would do a little worse.
+
+## Projected standings
+
+Typical error (RMSE) in a team's final wins, and how the ranges held up:
+
+| 2025-26, unseen | sim + Elo | Elo alone | record so far | real wins inside the 80% range |
+|---|---|---|---|---|
+| April 1 | **8.4** | 8.4 | 10.7 | 82% |
+| June 1 | 6.3 | **6.2** | 6.6 | 80% |
+| August 1 | **3.4** | 3.4 | 3.8 | 92% |
+
+Clearly better than going by the record so far, about equal to Elo. "Record so far" is each team's pace pulled toward .500. The uncertainty in team strength was set on 2023-24, where sim + Elo was ahead of Elo on all three dates (9.9 vs 10.3, 6.4 vs 6.5, 4.1 vs 4.2). That is 60 team-seasons per date, so small gaps mean little. Title odds are untested: there are too few champions to check them against.
 
 ## Against sportsbooks
 
@@ -78,12 +105,12 @@ Closing odds are the toughest rival: books see injuries, weather and everyone el
 | | Log loss | Brier | Winners picked |
 |---|---|---|---|
 | **sportsbooks** | **0.6794** | **0.2433** | 56.5% |
-| sim + Elo | 0.6807 | 0.2439 | 54.4% |
-| sim | 0.6814 | 0.2443 | 54.5% |
+| sim + Elo | 0.6809 | 0.2440 | 56.0% |
+| sim | 0.6815 | 0.2443 | 55.5% |
 | Elo | 0.6846 | 0.2458 | 55.3% |
 | home win rate | 0.6915 | 0.2492 | 52.9% |
 
-The books' lead in log loss x1000: +1.3 (-2.0 to +5.0) over sim + Elo, +2.0 (-2.4 to +6.3) over the sim, +5.2 (+0.3 to +10.0) over Elo. The books are ahead, but one season can't prove by how much. When sim + Elo and the books differ by 2 points or more, results usually land closer to the books. **This is not evidence that the sim can win bets**: that would need beating the books by more than their margin.
+The books' lead in log loss x1000: +1.4 (-2.1 to +5.0) over sim + Elo, +2.0 (-2.5 to +6.4) over the sim, +5.2 (+0.3 to +10.0) over Elo. The books are ahead, but one season can't prove by how much. When sim + Elo and the books differ by 2 points or more, results usually land closer to the books. **This is not evidence that the sim can win bets**: that would need beating the books by more than their margin.
 
 **About the data.** 249 games are listed twice with different prices. In 91% of them a neighbouring game of the same series is missing from the file (3% for other games), so one price was probably attached to the wrong game. Both copies are left out. Averaging them instead gives nearly the same answer (+1.7, -1.4 to +5.1).
 
@@ -109,4 +136,4 @@ Only batters and starters are clearly proven at game level. The rest are too sma
 
 ## Not tested
 - **Betting lines before 2026.** The free file covers one season.
-- **Total runs.** The average is slightly high (9.21 simulated, 8.93 real), but the sim barely tells high-scoring games from low-scoring ones (correlation 0.13). Don't rely on it for totals.
+- **Total runs.** Not compared with sportsbooks' totals: the odds file has none. The sim still tells high-scoring games from low-scoring ones only weakly (correlation 0.155).

@@ -12,8 +12,9 @@ mixed with k outs or PA of average play. Only seasons BEFORE the one being playe
   * catching  throws and blocks: slows the other team's runners
   * running   steals and extra bases taken: runners get further
 
-Box scores list positions only after the game, so `positions` works them out from the lineup
-and where each player has fielded before. The one left over is the designated hitter.
+Teams announce positions with the lineup, so past games use the real ones. For a hypothetical
+game `positions` works them out from where each player has fielded before; the one left over
+is the designated hitter.
 """
 
 from functools import lru_cache
@@ -130,13 +131,13 @@ def positions(lineup: tuple, season: int, db_path: Path = None) -> tuple:
 
 
 # ---- lineups ------------------------------------------------------------------------ #
-def lineup_runs(lineup, season: int, db_path: Path = None) -> dict:
-    """Runs per game a lineup is expected to save (glove, framing, catching) or add (running)."""
+def lineup_runs(lineup, season: int, db_path: Path = None, fielded: tuple = None) -> dict:
+    """Runs per game a lineup is expected to save (glove, framing, catching) or add (running). `fielded`: known positions."""
     out = dict.fromkeys(PARAMS, 0.0)
     run = rates("running", season, db_path)
     out["running"] = sum(run.get(i, 0) for i in lineup) * PA_PER_GAME / 9
     if len(lineup) == 9:
-        for i, c in zip(lineup, positions(tuple(lineup), season, db_path)):
+        for i, c in zip(lineup, fielded or positions(tuple(lineup), season, db_path)):
             for kind in ("framing", "catching") if c == CATCHER else () if c == DH else ("glove",):
                 out[kind] += rates(kind, season, db_path).get(i, 0) * OUTS_PER_GAME
     return out

@@ -14,7 +14,7 @@ import sys
 import numpy as np
 import pandas as pd
 
-from sportsim.mlb import backtest, db
+from sportsim.mlb import backtest, db, weather
 from sportsim.mlb.sim import engine, setup
 
 
@@ -46,6 +46,8 @@ def main():
     ap.add_argument("home")
     ap.add_argument("--date", help="YYYY-MM-DD (default: day after the last game loaded)")
     ap.add_argument("--sims", type=int, default=20000)
+    ap.add_argument("--temp", type=float, help="temperature in F (default: on file, else usual for the park)")
+    ap.add_argument("--wind", help='for example "12 mph, Out To CF"; used with --temp')
     args = ap.parse_args()
 
     if not db.has_table("games"):
@@ -61,6 +63,13 @@ def main():
 
     game, real = find_game(int(teams.at[away, "team_id"]), int(teams.at[home, "team_id"]),
                            int(teams.at[home, "venue_id"]), season, date)
+    if args.temp is not None:
+        speed, _, to = (args.wind or "0 mph, None").partition(" mph, ")
+        if not speed.isdigit() or (args.wind and to not in weather.OUTWARD and to not in ("L To R", "R To L", "Varies", "Calm", "None")):
+            sys.exit(f'Write wind like "12 mph, Out To CF". Directions that matter: {", ".join(weather.OUTWARD)}')
+        game = game.assign(temp=args.temp, wind=int(speed), wind_to=to)
+    elif args.wind:
+        sys.exit("--wind needs --temp as well")
     scores = engine.simulate(**setup.Season(season).prepare(game), sims=args.sims)[0]
     p = float((scores[:, 1] > scores[:, 0]).mean())
     _, rating = backtest.elo([], before=date)

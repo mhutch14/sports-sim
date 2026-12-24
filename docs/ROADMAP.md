@@ -35,7 +35,7 @@ flowchart LR
 - [ ] Box score output
 
 - [x] Monte Carlo: run a matchup N times → win probability, score distribution
-- [ ] Full schedule → standings projections
+- [x] Full schedule → standings and playoff odds (`python -m sportsim.mlb.season`)
 
 ## Phase 5: `main.py` to run simulations
 - [x] `python -m sportsim.mlb.sim NYY BOS --date 2026-08-15`
@@ -51,8 +51,9 @@ flowchart LR
 - [x] Better pitcher projections (pitch-level data)
 - [x] Fielding and base-running (`defense.py`)
 - [x] Bullpen availability: who pitched in the last three days (`fatigue.py`)
-- [ ] Real fielding positions from box scores (the DH is guessed right only half the time)
-- [ ] Weather
+- [x] Real fielding positions (made no measurable difference)
+- [x] Weather (`weather.py`)
+- [ ] Rosters and injuries day by day, instead of at the start of each month
 
 ## Later: Other sports
 - [ ] Reuse the same layout: `sportsim/<sport>/scrapers`, `sportsim/<sport>/sim`
