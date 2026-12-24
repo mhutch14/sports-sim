@@ -3,6 +3,8 @@
 Newest first. Add a line here whenever you finish something worth remembering.
 
 ## 2026-12-24
+- Added a bigger, fair test on 2021-2024 (`python -m sportsim.mlb.crossval`): 9,718 games, each season scored by a model fitted without it. Sim + Elo now clearly beats Elo (+3.7 log loss x1000, +2.1 to +5.4). Use it to choose between ideas and save 2025-2026 for final checks. Needs new data for 2021-22: rerun the `mlbstats` download and `db build`, then `sportsim.mlb.odds` if you use it.
+- 2021 is played by its own rules: 7-inning doubleheaders, and pitchers who bat like pitchers.
 - Less overconfident: pitcher projections were too far apart and are now pulled toward average (`SPREAD` in `projections.py`). Calibration slope on unseen 2025-26 games went from 0.81 to 0.89 for the sim and 0.93 to 0.97 for sim + Elo (1 is perfect). No measurable change in how well games or standings are predicted.
 - Tried minor-league stats and left them out: better hitter projections, but no better win odds or standings. Kept on the `minor-leagues` branch.
 - Projected standings now account for playing time and depth (`playing_time.py`): injuries, returns, backups and spare starters, from 40-man rosters. Typical miss on unseen 2025-26: 8.38 to 8.28 wins from April 1, 6.42 to 6.25 from June 1, no change from August 1. Needs new data: rerun the `mlbstats` download and `db build`, then `sportsim.mlb.odds` if you use it.

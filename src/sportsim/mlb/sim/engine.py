@@ -8,7 +8,7 @@ Each plate appearance:
     errors, wild pitches and sacrifice flies are all in there, so they need no extra rules.
     Good base-running teams get the better of these results a little more often.
 
-Rules covered: 9 innings, no bottom of the 9th if the home team leads, walk-offs, and a
+Rules covered: 9 innings (or 7, for 2020-21 doubleheaders), no bottom of the 9th if the home team leads, walk-offs, and a
 runner on second in extra innings. Pitching: the starter goes until his batter limit, then
 the bullpen; its best arms pitch late in close games.
 
@@ -70,12 +70,14 @@ def transitions() -> np.ndarray:
     return table
 
 
-def simulate(chances: np.ndarray, starter_bf: np.ndarray, sims: int = 1000, seed: int = 0, running: np.ndarray = None) -> np.ndarray:
+def simulate(chances: np.ndarray, starter_bf: np.ndarray, sims: int = 1000, seed: int = 0, running: np.ndarray = None,
+             innings: np.ndarray = None) -> np.ndarray:
     """
     chances:    [game, batting side, pitcher role, lineup spot, outcome]; side 0 = away, 1 = home.
                 Roles: STARTER, PEN_BEST, PEN_REST of the OTHER team.
     starter_bf: [game, side] expected batters faced by the starter that side is batting against.
     running:    [game, side] runs per game gained (or lost) on the bases by that batting side.
+    innings:    [game] scheduled innings, 9 if not given.
     Returns final scores [game, sim, (away, home)].
     """
     rng = np.random.default_rng(seed)
@@ -95,13 +97,14 @@ def simulate(chances: np.ndarray, starter_bf: np.ndarray, sims: int = 1000, seed
     bases = np.zeros(n, dtype=np.int8)
     outs = np.zeros(n, dtype=np.int8)
     live = np.arange(n)
+    last = np.full(n, 9, dtype=np.int16) if innings is None else np.asarray(innings, dtype=np.int16)[game]
 
     for _ in range(MAX_PA):
         if not len(live):
             break
         s, g = side[live], game[live]
         lead = score[live, 1 - s] - score[live, s]                 # from the pitching team's view
-        close = (inning[live] >= 7) & (lead >= -1) & (lead <= 3)
+        close = (inning[live] >= last[live] - 2) & (lead >= -1) & (lead <= 3)
         role = np.where(faced[live, s] < limit[live, s], STARTER, np.where(close, PEN_BEST, PEN_REST))
         u = rng.random((2, len(live)), dtype=np.float32)
         outcome = (u[0][:, None] > cum[g, s, role, spot[live, s]]).sum(axis=1)
@@ -115,16 +118,17 @@ def simulate(chances: np.ndarray, starter_bf: np.ndarray, sims: int = 1000, seed
         bases[live], outs[live] = after[:, 0], after[:, 1]
 
         home_leads = score[live, 1] > score[live, 0]
-        walk_off = (s == 1) & (inning[live] >= 9) & home_leads
+        final = inning[live] >= last[live]
+        walk_off = (s == 1) & final & home_leads
         end = outs[live] >= 3
-        # After the top of the 9th or later the home team may already have won;
+        # After the top of the last inning or later the home team may already have won;
         # after the bottom, any difference ends it.
-        over = walk_off | (end & (inning[live] >= 9)
+        over = walk_off | (end & final
                            & np.where(s == 0, home_leads, score[live, 1] != score[live, 0]))
         flip = live[end & ~over]
         inning[flip] += side[flip]
         side[flip] = 1 - side[flip]
         outs[flip] = 0
-        bases[flip] = np.where(inning[flip] >= 10, 2, 0)           # 2 = runner on second
+        bases[flip] = np.where(inning[flip] > last[flip], 2, 0)           # 2 = runner on second
         live = live[~over]
     return score.reshape(games, sims, 2)

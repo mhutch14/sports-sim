@@ -204,10 +204,13 @@ def _rates_faced(season: int) -> np.ndarray:
     return np.einsum("gsrlo,r->o", chances, ROLE_SHARE) / np.prod([chances.shape[i] for i in (0, 1, 3)])
 
 
-def fit_level(seasons=(2023, 2024)) -> np.ndarray:
+def fit_level(seasons=(2023, 2024), parallel: bool = True) -> np.ndarray:
     """setup.LEVEL: real / predicted rates. Fit everything else first."""
-    with ProcessPoolExecutor(len(seasons)) as pool:
-        predicted = np.mean(list(pool.map(_rates_faced, seasons)), axis=0)
+    if parallel:
+        with ProcessPoolExecutor(len(seasons)) as pool:
+            predicted = np.mean(list(pool.map(_rates_faced, seasons)), axis=0)
+    else:
+        predicted = np.mean([_rates_faced(s) for s in seasons], axis=0)
     real = []
     for s in seasons:
         n = batting_outcomes(db.query("SELECT * FROM team_games WHERE season = ?", (s,)))

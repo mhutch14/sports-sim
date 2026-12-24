@@ -57,6 +57,7 @@ flowchart LR
 - [x] Playing time and depth in the season sim: injuries, backups, more than five starters (`playing_time.py`)
 - [x] Fix overconfidence: pitchers pulled toward average
 - [x] Minor-league stats (tried, no better predictions; on the `minor-leagues` branch)
+- [x] Score on 2021-2024 too, fairly (`crossval.py`)
 - [ ] Rosters and injuries day by day, instead of at the start of each month
 
 ## Later: Other sports

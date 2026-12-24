@@ -3,9 +3,10 @@
 The sim is judged on its **probabilities**, not on how many winners it picks. Single baseball games are close to coin flips, so a model can pick 55% of winners and still be badly wrong about how sure it is.
 
 ```bash
-python -m sportsim.mlb.scrapers.mlbstats --years 9    # once: 2018-2026, ~20 minutes
+python -m sportsim.mlb.scrapers.mlbstats --years 9    # once: 2018-2026, ~30 minutes
 python -m sportsim.mlb.db build
-python -m sportsim.mlb.backtest games                 # the scoreboard, ~1 minute
+python -m sportsim.mlb.crossval                       # 2021-2024, fairly; for choosing between ideas
+python -m sportsim.mlb.backtest games                 # 2025-2026, the final check, ~1 minute
 python -m sportsim.mlb.backtest market                # against sportsbooks; needs odds, see below
 python -m sportsim.mlb.backtest features --seasons 2023 2024    # what each feature adds
 python -m sportsim.mlb.backtest projections           # player projections alone
@@ -15,9 +16,69 @@ python -m sportsim.mlb.season --check 2025 2026       # projected standings
 ## Ground rules
 - **No peeking.** A game is predicted from past seasons plus the latest start-of-month snapshot. Park factors, handedness and home-field effects come from earlier seasons.
 - **Lineups and starters are the real ones.** They are announced a few hours before a game, so results describe predictions made at that point, not days ahead.
-- **Tune on old seasons, test on new ones.** Projection constants were fitted on 2021-2024, and the Elo blend on 2023-2024. 2025 and 2026 have been scored seven times: for the first version, and after adding pitch quality, then fielding, running and tired bullpens, then weather, then form, then minor-league stats (left out, see below), then less extreme pitchers. Playing time was scored on them once too, for standings only. If you change the model, compare on 2023-2024 first. Every time you tune against 2025-2026, they become less of a test.
+- **Tune on old seasons, test on new ones.** Projection constants were fitted on 2021-2024, and the Elo blend on 2023-2024. 2025 and 2026 have been scored seven times: for the first version, and after adding pitch quality, then fielding, running and tired bullpens, then weather, then form, then minor-league stats (left out, see below), then less extreme pitchers. Playing time was scored on them once too, for standings only. If you change the model, use `crossval` (below) first. Every time you tune against 2025-2026, they become less of a test.
 
-## Results on 2025-2026 (4,859 games)
+## Results on 2021-2024 (9,718 games): choose between ideas here
+
+Two seasons are too few to settle small gains, and 2025-2026 is wearing out as a test. The model's constants were fitted on 2021-2024, so `crossval.py` refits all of them four times, each time without the season being scored.
+
+| | Log loss | Brier | Winners picked |
+|---|---|---|---|
+| **sim + Elo** | **0.6741** | **0.2406** | 58.5% |
+| sim | 0.6753 | 0.2412 | 57.9% |
+| Elo | 0.6778 | 0.2424 | 57.2% |
+| home win rate | 0.6916 | 0.2492 | 52.9% |
+
+| Gain in log loss x1000 | |
+|---|---|
+| sim over home win rate | +16.3 (+13.1 to +19.6) |
+| sim over Elo | +2.5 (-0.1 to +5.1) |
+| **sim + Elo over Elo** | **+3.7 (+2.1 to +5.4)** |
+
+**Sim + Elo beats Elo beyond what luck explains.** Calibration slope: 1.02 for the sim, 0.99 for sim + Elo. Scores are better than on 2025-2026 for Elo too, so those seasons were simply harder to predict.
+
+| Season | sim + Elo | sim | Elo | Runs per game, sim / real |
+|---|---|---|---|---|
+| 2021 | 0.6715 | 0.6756 | 0.6743 | 8.67 / 9.06 |
+| 2022 | 0.6681 | 0.6690 | 0.6743 | 8.84 / 8.57 |
+| 2023 | 0.6791 | 0.6793 | 0.6813 | 9.42 / 9.23 |
+| 2024 | 0.6778 | 0.6774 | 0.6814 | 9.17 / 8.79 |
+
+What each feature adds to all the others (gain in log loss x1000 when it is there, against leaving it out):
+
+| Feature | Sim | Sim + Elo |
+|---|---|---|
+| **batters** | +5.5 (+3.5 to +7.4) | +1.8 (+0.7 to +3.0) |
+| **starting pitchers** | +5.3 (+3.2 to +7.4) | +2.9 (+1.6 to +4.2) |
+| **in-season stats** | +1.6 (+0.1 to +3.0) | +0.7 (-0.2 to +1.6) |
+| **bullpen** | +1.1 (+0.3 to +1.9) | +0.4 (-0.1 to +0.8) |
+| **base-running** | +0.7 (+0.3 to +1.2) | +0.4 (+0.1 to +0.7) |
+| form | +0.5 (-0.4 to +1.4) | +0.4 (-0.2 to +0.9) |
+| fielding | +0.4 (-0.3 to +1.1) | +0.1 (-0.3 to +0.6) |
+| tired bullpens | +0.1 (-0.4 to +0.6) | +0.1 (-0.2 to +0.4) |
+| park | +0.1 (-0.4 to +0.7) | +0.1 (-0.3 to +0.4) |
+| handedness | 0.0 (-0.5 to +0.5) | 0.0 (-0.3 to +0.3) |
+| real positions | 0.0 (-0.5 to +0.5) | 0.0 (-0.3 to +0.3) |
+| weather | -0.1 (-0.6 to +0.4) | -0.1 (-0.4 to +0.2) |
+
+The five in bold are clear of luck for the sim. Pitch quality together with pulling pitchers toward average adds nothing measurable either: -0.1 (-1.1 to +0.9). Several of the others matter for other questions, such as total runs (weather) or single players.
+
+**Is the model leaning on seasons it has seen?** Barely. Scoring 2021-2024 with the usual constants looks only 0.4 (-0.1 to +0.9) better than the fair way, and the refitted constants hardly change from one season to the next.
+
+**Rules of the time.** Doubleheaders in 2021 were 7 innings and are played that way. National League pitchers still batted in 2021, and now bat like pitchers. Neither changes the scores measurably. How runners advance still comes from 2024.
+
+**Limits.** The ideas themselves (which features, what kind of formula) were chosen after looking at 2023-2026, so only the constants are free of peeking. Projected standings and sportsbooks are not covered.
+
+To try an idea:
+
+```bash
+python -m sportsim.mlb.crossval --save before     # before changing anything
+python -m sportsim.mlb.crossval --against before  # after
+```
+
+`--drop` rebuilds the feature table (about 20 minutes).
+
+## Results on 2025-2026 (4,859 games): the final check
 
 | | Log loss | Brier | Winners picked |
 |---|---|---|---|
@@ -173,9 +234,9 @@ To rerun it:
 2. Put it in `data/odds/`.
 3. `python -m sportsim.mlb.odds`, then `python -m sportsim.mlb.backtest market`. Run the first one again after any `db build`.
 
-## What each feature adds (2023-2024, log loss x1000)
+## What each feature adds, first version (2023-2024, log loss x1000)
 
-Measured before pitch quality, fielding, running, tired bullpens, weather and form were added.
+The table for 2021-2024 above replaces this one. Measured before pitch quality, fielding, running, tired bullpens, weather and form were added.
 
 | Added | Gain |
 |---|---|

@@ -30,7 +30,7 @@ Usage (from the repo root):
 
 About 65 requests per season, plus 360 for rosters, 185 for daily workloads and 15 for
 positions (~8 minutes),
-which are only fetched for the latest four seasons. Files that already exist are skipped unless you pass --refresh.
+which are only fetched for seasons since 2021. Files that already exist are skipped unless you pass --refresh.
 """
 
 import argparse
@@ -306,7 +306,8 @@ SCRAPES = {"park_splits": scrape_parks, "player_stats": scrape_players, "platoon
            "pitch_quality": scrape_pitch_quality, "form": scrape_current_form, "fielding": scrape_fielding, "running": scrape_running,
            "people": scrape_people, "games": scrape_games, "actives": scrape_actives, "forty_man": scrape_forty_man, "workloads": scrape_workloads,
            "positions": scrape_positions, "weather": scrape_weather, "team_games": scrape_team_games}
-ROSTER_FILES = ("actives", "forty_man", "workloads", "positions")     # many requests, so only for recent seasons
+ROSTER_FILES = ("actives", "forty_man", "workloads", "positions")     # many requests, so only for the seasons we score
+ROSTERS_FROM = 2021
 
 
 def scrape_season(season: int, csv_root: Path = None, refresh: bool = False, rosters: bool = True) -> list:
@@ -329,7 +330,7 @@ def main():
     ap.add_argument("--refresh", action="store_true", help="re-download files that already exist")
     args = ap.parse_args()
     for season in range(args.season - args.years + 1, args.season + 1):
-        print(f"{season}: {', '.join(scrape_season(season, refresh=args.refresh, rosters=season > args.season - 4)) or 'already downloaded'}", flush=True)
+        print(f"{season}: {', '.join(scrape_season(season, refresh=args.refresh, rosters=season >= min(ROSTERS_FROM, args.season - 3))) or 'already downloaded'}", flush=True)
 
 
 if __name__ == "__main__":

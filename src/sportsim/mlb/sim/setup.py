@@ -26,6 +26,10 @@ AVG_STARTER_BF = 21.9                # 900 games from 2024
 # Projections run slightly too kind to hitters: real / predicted league rates over 2023-2024,
 # for every outcome but "out" (which takes up the difference)
 LEVEL = np.array([0.992, 0.985, 0.988, 0.998, 0.983, 0.935, 0.981])
+# Before 2022 National League pitchers batted, but only until a pinch hitter took their place:
+# 5,624 of the 10,300 or so times their lineup spot came up in 2019
+PITCHER_BATS = 0.54
+SHORT_DOUBLEHEADERS = (2020, 2021)   # seasons when both games of a doubleheader were 7 innings
 BEST_ARMS = 3                        # relievers trusted with close, late games
 
 
@@ -58,6 +62,8 @@ class Season:
             p = db.query("SELECT game_pk, mlb_id, pos FROM positions WHERE season = ?", (season,), db_path=db_path)
             self.fielded = {(pk, i): defense.POSITION_COLUMN[c] for pk, i, c in p.itertuples(index=False) if c in defense.POSITION_COLUMN}
         self.workloads = fatigue.Workloads(season, db_path)
+        self.pitchers = set(db.query("SELECT mlb_id FROM people WHERE season = ? AND position = 'P'", (season,), db_path=db_path)["mlb_id"])
+        self.short = short_games(season, db_path) if season in SHORT_DOUBLEHEADERS else set()
 
     # ---- projections ------------------------------------------------------- #
     def as_of(self, date: str):
@@ -75,6 +81,8 @@ class Season:
             out[g] = dict(zip(p.index, p.to_numpy(float)))
             new = proj.project(g, self.season, as_of, ids=[-1], db_path=self.db_path)
             out[g + "_new"] = new.to_numpy(float)[0]
+        bats = pitchers_batting(self.season, self.db_path)
+        out["hitting_pitcher"] = out["hitting_new"] if bats is None else PITCHER_BATS * bats + (1 - PITCHER_BATS) * out["hitting_new"]
         if "fielding" in self.features:                        # take out what pitchers owe to past fielders
             glove, framing = defense.team_history(self.season, self.db_path)
             for i, p in out["pitching"].items():
@@ -103,7 +111,8 @@ class Season:
         feature = "batters" if group == "hitting" else "starters"
         if feature not in self.features:
             return np.tile(t["league"], (len(player_ids), 1))
-        return np.array([t[group].get(i, t[group + "_new"]) for i in player_ids])
+        unknown = {i: t["hitting_pitcher"] for i in player_ids if i in self.pitchers} if group == "hitting" else {}
+        return np.array([t[group].get(i, unknown.get(i, t[group + "_new"])) for i in player_ids])
 
     # ---- bullpens ----------------------------------------------------------- #
     def bullpen(self, team_id: int, date: str):
@@ -197,7 +206,26 @@ class Season:
                 if "fielding" in self.features:
                     running[n, s] -= runs[them]["catching"]
                 bf[n, s] = self.starter_bf(sp, g.date)
-        return {"chances": chances, "starter_bf": bf, "running": running}
+        innings = np.array([7 if pk in self.short else 9 for pk in games["game_pk"]]) if "game_pk" in games else np.full(len(games), 9)
+        return {"chances": chances, "starter_bf": bf, "running": running, "innings": innings}
+
+
+def short_games(season: int, db_path: Path = None) -> set:
+    """Games of two teams that met twice on one day. For 2021 that finds 118 of the 121 seven-inning games, and no others."""
+    g = db.query("SELECT game_pk, date, home_id, away_id FROM games WHERE season = ?", (season,), db_path=db_path)
+    g["pair"] = [(d, *sorted(t)) for d, *t in g[["date", "home_id", "away_id"]].itertuples(index=False)]
+    return set(g.loc[g["pair"].duplicated(keep=False), "game_pk"])
+
+
+def pitchers_batting(season: int, db_path: Path = None):
+    """How pitchers hit over the 3 seasons before, as chances per outcome. None if they hardly batted."""
+    d = db.query("""SELECT s.* FROM player_stats s JOIN people p USING (season, mlb_id)
+                    WHERE s.grp = 'hitting' AND s.as_of = 'final' AND s.pa > 0 AND p.position = 'P' AND s.season BETWEEN ? AND ?""",
+                 (season - 3, season - 1), db_path=db_path)
+    if d["pa"].sum() < 1000:
+        return None
+    c = batting_outcomes(d)
+    return (c[OUTCOMES].sum() / c["pa"].sum()).to_numpy(float)
 
 
 def home_field(splits: pd.DataFrame) -> np.ndarray:

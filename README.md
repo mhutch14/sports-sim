@@ -46,7 +46,7 @@ pip install -e ".[dev]"
 ## Simulate a game
 
 ```bash
-python -m sportsim.mlb.scrapers.mlbstats --years 9     # download 2018-2026, ~20 minutes, once
+python -m sportsim.mlb.scrapers.mlbstats --years 9     # download 2018-2026, ~30 minutes, once
 python -m sportsim.mlb.db build
 python -m sportsim.mlb.sim NYY BOS                     # away team first, then home
 python -m sportsim.mlb.sim NYY BOS --date 2026-08-15   # as things stood on that date

@@ -2,7 +2,7 @@
 
 ## MLB Stats API (main source)
 
-JSON at `https://statsapi.mlb.com/api/v1/`, downloaded by `src/sportsim/mlb/scrapers/mlbstats.py`: about 65 requests per season (including Baseball Savant's), plus 360 for rosters, 185 for daily pitcher workloads and 15 for fielding positions in the latest four seasons. List endpoints return only 50 rows unless you pass `limit`.
+JSON at `https://statsapi.mlb.com/api/v1/`, downloaded by `src/sportsim/mlb/scrapers/mlbstats.py`: about 65 requests per season (including Baseball Savant's), plus 360 for rosters, 185 for daily pitcher workloads and 15 for fielding positions in seasons since 2021. List endpoints return only 50 rows unless you pass `limit`.
 
 It is the main source because it has what the sim needs and Baseball-Reference's season tables don't: stats up to any date (no peeking in backtests), starting lineups, rosters, splits, and results. `python -m sportsim.mlb.crosscheck` compares the two; their 2026 batting totals are identical.
 
