@@ -17,7 +17,7 @@ python -m sportsim.mlb.season --check 2025 2026       # projected standings, the
 ## Ground rules
 - **No peeking.** A game is predicted from past seasons plus the latest start-of-month snapshot. Park factors, handedness and home-field effects come from earlier seasons.
 - **Lineups and starters are the real ones.** They are announced a few hours before a game, so results describe predictions made at that point, not days ahead.
-- **Tune on old seasons, test on new ones.** Projection constants were fitted on 2021-2024, and the Elo blend on 2023-2024. 2025 and 2026 have been scored seven times: for the first version, and after adding pitch quality, then fielding, running and tired bullpens, then weather, then form, then minor-league stats (left out, see below), then less extreme pitchers. Playing time was scored on them once too, for standings only. If you change the model, use `crossval` (below) first. Every time you tune against 2025-2026, they become less of a test.
+- **Tune on old seasons, test on new ones.** Projection constants were fitted on 2021-2024, and the Elo blend on 2023-2024. 2025 and 2026 have been scored seven times: for the first version, and after adding pitch quality, then fielding, running and tired bullpens, then weather, then form, then minor-league stats (left out, see below), then less extreme pitchers. Playing time was scored on them twice too, for standings only. If you change the model, use `crossval` (below) first. Every time you tune against 2025-2026, they become less of a test.
 
 ## Results on 2021-2024 (9,718 games): choose between ideas here
 
@@ -258,14 +258,33 @@ The season sim used to play each team's nine most-used hitters and five main sta
 
 | From | 2021 | 2022 | 2023 | 2024 | All four | real wins inside the 80% range |
 |---|---|---|---|---|---|---|
-| April 1 | 11.8 | 10.2 | 11.0 | 8.5 | **10.4** | 73% |
-| May 1 | 11.3 | 9.3 | 7.6 | 6.2 | **8.8** | 76% |
-| June 1 | 8.9 | 8.0 | 6.6 | 5.8 | **7.4** | 76% |
-| July 1 | 7.9 | 6.5 | 6.0 | 5.5 | **6.5** | 69% |
-| August 1 | 5.8 | 3.9 | 4.6 | 3.6 | **4.5** | 78% |
+| April 1 | 11.8 | 9.9 | 10.8 | 8.5 | **10.3** | 73% |
+| May 1 | 11.3 | 9.3 | 7.5 | 6.1 | **8.8** | 77% |
+| June 1 | 8.8 | 8.0 | 6.7 | 5.9 | **7.4** | 75% |
+| July 1 | 7.9 | 6.5 | 6.0 | 5.5 | **6.5** | 71% |
+| August 1 | 5.8 | 3.9 | 4.6 | 3.6 | **4.5** | 77% |
 | September 1 | 3.5 | 2.4 | 3.1 | 2.3 | **2.9** | 78% |
 
 Seasons differ far more from each other than any idea so far has changed the result, so compare models on the same seasons, never one period with another. To try an idea, use `--save before` and `--against before`.
+
+### Starting pitchers' workloads
+
+Predicted starts used to leak to relievers. Now `playing_time.py` also looks at what share of a pitcher's games were starts, whether he started in the last two turns, and how long ago his last start was. Its weights are fitted on 2021-2024 instead of 2023-24. Share of starts given to the wrong pitcher:
+
+| | Before | After | Points better |
+|---|---|---|---|
+| 2021-2024, each season by weights from the others | 34.4% | **30.9%** | +3.5 (+3.0 to +4.0) |
+| **2025-26, unseen** | 33.9% | **30.2%** | +3.7 (+3.1 to +4.3) |
+
+The gain is largest on April 1: 37.7% to 31.1% on 2025-26. **Projected wins hardly notice:**
+
+| Wins closer, average of six dates | |
+|---|---|
+| 2021-2024 | +0.02 (-0.01 to +0.05) |
+| 2025-26, unseen | +0.01 (-0.02 to +0.04) |
+| knowing every future start (2021-2024): the most this could give | +0.09 (+0.03 to +0.14) |
+
+Kept because the starters are clearly more realistic, on seasons it has never seen too. But better starter predictions can't make win totals much better: even perfect ones gain only 0.24 wins on April 1 and less later. Days on the injured list, age, pitches per start and innings compared with past seasons added little or nothing.
 
 ### Tried and left out: a separate mix for season totals
 
@@ -273,11 +292,11 @@ The season sim weighs sim and Elo as single games do: 0.6 each, on every date. W
 
 | Mix | Fitted on the other seasons | Fitted on the seasons scored (cheating) |
 |---|---|---|
-| one mix all year | -0.14 (-0.24 to -0.04) | +0.01 (-0.05 to +0.07) |
-| equal parts, by time of year | -0.03 (-0.09 to +0.03) | +0.01 (-0.04 to +0.06) |
-| any mix, by time of year | -0.14 (-0.25 to -0.03) | +0.03 (-0.04 to +0.10) |
+| one mix all year | -0.15 (-0.26 to -0.05) | +0.01 (-0.05 to +0.07) |
+| equal parts, by time of year | -0.03 (-0.09 to +0.03) | +0.01 (-0.04 to +0.07) |
+| any mix, by time of year | -0.15 (-0.26 to -0.03) | +0.04 (-0.03 to +0.10) |
 
-**No gain, and none to be had.** The second column is the most each idea could give, and it is 0.03 wins. Fitted fairly, the extra freedom only picks up noise. Today's 0.6 was chosen on 2023-24, which gives it a small head start there, but the refits don't win on 2021-22 either.
+**No gain, and none to be had.** The second column is the most each idea could give, and it is 0.04 wins. Fitted fairly, the extra freedom only picks up noise. Today's 0.6 was chosen on 2023-24, which gives it a small head start there, but the refits don't win on 2021-22 either.
 
 **The spread stays too** (`STRENGTH_SD`, 0.16). 2021-2024 alone would pick 0.20, which puts 80% of real totals inside the 80% range instead of 75%. But chosen fairly it doesn't predict the season left out any better, and on 2025-26 the ranges at 0.16 were already wide enough (82-92%). Making it depend on the time of year didn't help either.
 

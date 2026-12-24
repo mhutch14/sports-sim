@@ -5,7 +5,9 @@ Who will play the rest of the season: each player's share of his team's remainin
 
 Hitters' shares add up to nine lineup spots per game, starting pitchers' to one. What usually
 goes to players not on the roster yet (call-ups, trades) goes to FILL_IN, an average newcomer.
-A share is a logistic function of `features`; weights fitted on 2023-2024 by `backtest tune`.
+A share is a logistic function of `features`; weights fitted on 2021-2024 by `backtest tune`.
+Pitchers also get `starter_features`: most arms on a roster are relievers, and it matters most
+to know who isn't one.
 
 `draw` then picks a lineup and a starter for each simulated game, so that over many games
 everyone plays about his share.
@@ -24,7 +26,7 @@ SPOTS = {"hitting": 9.0, "pitching": 1.0}
 FULL_TIME = {"hitting": 1.0, "pitching": 0.2}        # share of a player who never misses a turn
 SHORT_IL, LONG_IL = ("D7", "D10", "D15"), ("D60",)
 FEATURES = ["constant", "recent", "this_year", "last_year", "year_before", "early", "quality",
-            "short_il", "long_il", "long_il_left", "minors", "away"]
+            "short_il", "long_il", "long_il_left", "minors", "away", "starter", "starter_squared", "in_rotation", "gap"]
 FILL_IN = -1
 SEASON_GAMES = 162
 WOBA = np.array([0, .69, .72, .88, 1.25, 1.58, 2.03, 0])
@@ -90,7 +92,29 @@ def features(group: str, who: pd.DataFrame, rates: np.ndarray, season: int, date
         "long_il": status.isin(LONG_IL).to_numpy(float), "minors": (status == "RM").to_numpy(float)})
     x["long_il_left"] = x["long_il"] * left
     x["away"] = 1 - x["short_il"] - x["long_il"] - x["minors"] - (status == "A").to_numpy(float)
-    return x[FEATURES]
+    extra = starter_features(who, s, season, date, known, status == "A", db_path) if group == "pitching" else {}
+    return x.assign(**{c: extra.get(c, 0.0) for c in FEATURES[-4:]})[FEATURES]
+
+
+def starter_features(who: pd.DataFrame, s: pd.DataFrame, season: int, date: str, known: np.ndarray, active, db_path: Path = None) -> dict:
+    """
+    starter: share of his games that were starts, moving from the past two seasons to this one as it goes on.
+    in_rotation: on the active roster and started in the last two turns (12 days).
+    gap: log of the days since his last start, two years at most.
+    s: past starts, before `date`.
+    """
+    def total(sql, *args):
+        d = db.query(sql, args, db_path=db_path).set_index("mlb_id").reindex(who["mlb_id"]).fillna(0)
+        return ((d["gs"] + .6) / (d["g"] + 2)).to_numpy(float)                       # unknown: 30%
+    past = total("""SELECT mlb_id, SUM(g) AS g, SUM(gs) AS gs FROM player_stats WHERE grp = 'pitching' AND as_of = 'final'
+                    AND season BETWEEN ? AND ? GROUP BY mlb_id""", season - 2, season - 1)
+    now = total("SELECT mlb_id, COUNT(*) AS g, SUM(gs) AS gs FROM workloads WHERE season = ? AND date < ? GROUP BY mlb_id", season, date)
+    starter = past * (1 - known) + now * known
+    ago = (pd.Timestamp(date) - pd.to_datetime(s["date"])).dt.days
+    turns = who["mlb_id"].map(s.loc[(ago <= 12) & (s["season"] == season), "mlb_id"].value_counts()).fillna(0).clip(upper=2).to_numpy(float) / 2
+    gap = who["mlb_id"].map(ago.groupby(s["mlb_id"]).min()).fillna(700).clip(upper=700).to_numpy(float)
+    return {"starter": starter, "starter_squared": starter ** 2, "gap": np.log1p(gap) - 3,
+            "in_rotation": turns * np.asarray(active, float) * np.minimum(known / .3, 1)}       # says little in the first weeks
 
 
 def fit_to(total: float, score: np.ndarray) -> np.ndarray:

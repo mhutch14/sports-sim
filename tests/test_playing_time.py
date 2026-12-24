@@ -8,6 +8,7 @@ from sportsim.mlb import db, playing_time as pt
 from sportsim.mlb.scrapers import mlbstats
 
 HITTERS, STARTERS = list(range(1, 14)), list(range(21, 28))
+RELIEVER = 31                        # pitches almost daily, never starts; on no roster unless a test adds him
 POSITIONS = ["C", "1B", "2B", "SS", "3B", "LF", "CF", "RF", "DH", "C", "IF", "OF", "OF"]
 STATUS = {2: "D60", 3: "D10", 12: "RM", 13: "RM", 21: "D60", 27: "RM"}
 
@@ -25,6 +26,11 @@ def path(tmp_path):
     with db.connect(p) as con:
         pd.DataFrame(games).to_sql("games", con, index=False)
         pd.DataFrame(forty).to_sql("forty_man", con, index=False)
+        past = [(i, 32, 32) for i in STARTERS] + [(RELIEVER, 60, 0)]
+        pd.DataFrame([{"season": 2025, "mlb_id": i, "grp": "pitching", "as_of": "final", "g": g, "gs": gs} for i, g, gs in past]
+                     ).to_sql("player_stats", con, index=False)
+        pd.DataFrame([{"season": 2026, "date": d.strftime("%Y-%m-%d"), "mlb_id": i, "gs": int(i != RELIEVER)}
+                      for n, d in enumerate(pd.date_range("2026-04-01", periods=60)) for i in (21 + n % 5, RELIEVER)]).to_sql("workloads", con, index=False)
     pt.clear_cache()
     yield p
     pt.clear_cache()
@@ -77,3 +83,29 @@ def test_parse_forty_man():
     d = mlbstats.parse_forty_man({"roster": [{"person": {"id": 5}, "position": {"abbreviation": "SS"}, "status": {"code": "D60"}}]}, "2026-06-01", 147)
     assert d.iloc[0].to_dict() == {"as_of": "2026-06-01", "team_id": 147, "mlb_id": 5, "pos": "SS", "status": "D60"}
     assert mlbstats.parse_forty_man({}, "2026-06-01", 147).empty
+
+
+def test_relievers_are_told_from_starters(path):
+    who = pd.DataFrame({"mlb_id": [22, 27, RELIEVER], "team_id": 1, "status": "A"})
+    x = pt.features("pitching", who, average("pitching", who), 2026, "2026-06-01", path)
+    assert x["starter"][0] > .8 > x["starter"][1] > .5 > .2 > x["starter"][2]          # 27 started last year only
+    assert x["in_rotation"].tolist() == [1, 0, 0]
+    assert x["gap"][0] < x["gap"][1] == x["gap"][2]
+    score = x.to_numpy() @ pt.weights().loc["pitching", pt.FEATURES].to_numpy(float)
+    assert score[0] > score[1] > score[2] + 1
+
+
+def test_starter_features_ignore_what_comes_later(path):
+    who = pd.DataFrame({"mlb_id": STARTERS, "team_id": 1, "status": "A"})
+    before = pt.features("pitching", who, average("pitching", who), 2026, "2026-05-01", path)
+    with db.connect(path) as con:
+        con.execute("UPDATE workloads SET gs = 0 WHERE date >= '2026-05-01'")
+        con.execute("UPDATE player_stats SET season = 2026")
+        con.execute("INSERT INTO player_stats SELECT 2025, mlb_id, grp, as_of, g, gs FROM player_stats")
+    after = pt.features("pitching", who, average("pitching", who), 2026, "2026-05-01", path)
+    pd.testing.assert_frame_equal(before, after)
+
+
+def test_hitters_get_no_starter_features(path):
+    who = pd.DataFrame({"mlb_id": HITTERS, "team_id": 1, "status": "A"})
+    assert (pt.features("hitting", who, average("hitting", who), 2026, "2026-06-01", path)[pt.FEATURES[-4:]] == 0).all(axis=None)

@@ -60,6 +60,7 @@ flowchart LR
 - [x] Minor-league stats (tried, no better predictions; on the `minor-leagues` branch)
 - [x] Score on 2021-2024 too, fairly (`crossval.py`)
 - [x] Bullpens from day-by-day rosters (`rosters.py`; truer, but no better win odds)
+- [x] Better starting pitcher workloads in the season sim (clearly better starters, win totals unchanged)
 - [x] Mix sim and Elo by time of year in the season sim (tried on 2021-2024 with `season_crossval.py`, no gain; left as it is)
 - [x] Log predictions before each 2027 game, then score them (`daily.py`, [DAILY_LOG.md](DAILY_LOG.md)); run it from Opening Day, March 24
 

@@ -235,7 +235,7 @@ def playing_time_data(group: str, season: int, date: str, db_path=None) -> tuple
     return x, np.minimum(started / n / playing_time.FULL_TIME[group], 1), n / playing_time.SEASON_GAMES, 1 - started.sum() / len(s)
 
 
-def fit_playing_time(seasons=(2023, 2024), db_path=None) -> pd.DataFrame:
+def fit_playing_time(seasons=TRAIN, db_path=None) -> pd.DataFrame:
     """playing_time.weights: ridge logistic regression, each player counting by the games left."""
     out = {}
     for g in playing_time.SPOTS:
