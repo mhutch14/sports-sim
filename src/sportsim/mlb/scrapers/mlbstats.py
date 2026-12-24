@@ -6,6 +6,7 @@ For each season it saves these CSVs in data/mlb/<season>/ (then run `db build`):
     park_splits_<season>.csv    team home/road totals and venue        → park factors
     player_stats_<season>.csv   every player's outcome counts, for the full season
                                 (as_of = "final") and up to the start of each month
+    minors_<season>.csv         Triple-A, Double-A and High-A stats, same dates as player_stats
     platoon_<season>.csv        batters' counts vs left- and right-handed pitchers
     pitch_quality_<season>.csv  pitchers' velocity, whiffs, ground balls... (from Baseball Savant)
     form_<season>.csv           expected results, exit velocity... up to the start of each month (Savant)
@@ -28,7 +29,7 @@ Usage (from the repo root):
     python -m sportsim.mlb.scrapers.mlbstats --season 2026 --years 9    # everything the backtest needs
     python -m sportsim.mlb.scrapers.mlbstats --refresh           # re-download (e.g. mid-season)
 
-About 65 requests per season, plus 360 for rosters, 185 for daily workloads and 15 for
+About 100 requests per season, plus 360 for rosters, 185 for daily workloads and 15 for
 positions (~8 minutes),
 which are only fetched for seasons since 2021. Files that already exist are skipped unless you pass --refresh.
 """
@@ -155,6 +156,37 @@ def scrape_players(season: int) -> pd.DataFrame:
             if not df.empty:
                 frames.append(df.assign(as_of=day))
     return pd.concat(frames, ignore_index=True)
+
+
+MINORS = {"AAA": 11, "AA": 12, "A+": 13}          # level → sportId
+
+
+def parse_minors(payload: dict, group: str) -> pd.DataFrame:
+    """Like parse_players, plus league. Pitchers batting and hitters pitching are left out."""
+    d = parse_players(payload, group)
+    if d.empty:
+        return d
+    splits = [s for block in payload["stats"] for s in block["splits"]]
+    pos = pd.Series([s.get("position", {}).get("abbreviation") for s in splits])
+    d["league"] = [s.get("league", {}).get("name") for s in splits]
+    return d[pos.isin(["P", "TWP"]) if group == "pitching" else pos != "P"].drop(columns=["name", "team_id"])
+
+
+def scrape_minors(season: int) -> pd.DataFrame:
+    """Triple-A, Double-A and High-A stats: the full season and up to the start of each month. None were played in 2020."""
+    frames = []
+    for level, sport in MINORS.items():
+        for group in ("hitting", "pitching"):
+            common = dict(group=group, season=season, sportId=sport, gameType="R", playerPool="ALL", limit=8000)
+            for day in ["final", *(d for d in snapshot_dates(season) if pd.Timestamp(d) <= pd.Timestamp.now())]:
+                dates = {"stats": "season"} if day == "final" else {
+                    "stats": "byDateRange", "startDate": f"{season}-02-15",
+                    "endDate": (pd.Timestamp(day) - pd.Timedelta(days=1)).strftime("%Y-%m-%d")}
+                d = parse_minors(get("stats", **dates, **common), group)
+                if not d.empty:
+                    frames.append(d.assign(level=level, as_of=day))
+    columns = ["mlb_id", "grp", "g", "gs", "pa", *(c for c in STATS if c != "r"), "league", "level", "as_of"]
+    return pd.concat(frames, ignore_index=True)[columns] if frames else pd.DataFrame(columns=columns)
 
 
 def scrape_platoon(season: int) -> pd.DataFrame:
@@ -302,7 +334,7 @@ def scrape_team_games(season: int) -> pd.DataFrame:
                       for t in teams], ignore_index=True)
 
 
-SCRAPES = {"park_splits": scrape_parks, "player_stats": scrape_players, "platoon": scrape_platoon,
+SCRAPES = {"park_splits": scrape_parks, "player_stats": scrape_players, "minors": scrape_minors, "platoon": scrape_platoon,
            "pitch_quality": scrape_pitch_quality, "form": scrape_current_form, "fielding": scrape_fielding, "running": scrape_running,
            "people": scrape_people, "games": scrape_games, "actives": scrape_actives, "forty_man": scrape_forty_man, "workloads": scrape_workloads,
            "positions": scrape_positions, "weather": scrape_weather, "team_games": scrape_team_games}

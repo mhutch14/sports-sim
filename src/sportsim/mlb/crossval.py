@@ -30,7 +30,7 @@ from sportsim.mlb.sim import setup
 SEASONS = (2021, 2022, 2023, 2024)
 WEATHER_SEASONS = range(2018, 2023)
 SAVED = db.DATA_DIR / "crossval"
-NEEDED = ("games", "actives", "workloads", "positions", "team_games", "weather", "form", "fielding", "pitch_quality")
+NEEDED = ("games", "actives", "workloads", "positions", "team_games", "weather", "form", "fielding", "pitch_quality", "minors")
 
 # constant -> where the model reads it
 PLACES = {"PARAMS": proj, "SPREAD": proj, "LEVEL": setup, "RECENT": fatigue, "BASE_CHANCE": fatigue, "EFFECTS": weather}
@@ -44,6 +44,8 @@ def using(c: dict):
         swap.append((proj, "pitch_weights", lambda: c["pitch"]))
     if "form" in c:
         swap.append((proj, "form_weights", lambda group: c["form"][group]))
+    if "minors" in c:
+        swap.append((proj, "minor_weights", lambda group: c["minors"][group]))
     if "defense" in c:
         swap.append((defense, "PARAMS", c["defense"]))
     old = [(place, name, getattr(place, name)) for place, name, _ in swap]
@@ -64,6 +66,7 @@ def fit(held_out: int) -> dict:
     c = {}
     steps = (
         ("PARAMS", lambda: bt.tune(train)),
+        ("minors", lambda: {g: bt.fit_minors(g, train) for g in ("hitting", "pitching")}),
         ("pitch", lambda: bt.fit_pitch_weights(train)),
         ("form", lambda: {g: bt.fit_form(g, train) for g in ("hitting", "pitching")}),
         ("SPREAD", lambda: bt.fit_spread(train)),

@@ -30,13 +30,13 @@ def test_no_constant_is_fitted_on_the_season_being_scored(monkeypatch):
             return result
         monkeypatch.setattr(bt, name, f)
 
-    for name, result in (("tune", {}), ("fit_pitch_weights", 0), ("fit_form", 0), ("fit_spread", 0), ("fit_weather", (0, 0)),
+    for name, result in (("tune", {}), ("fit_pitch_weights", 0), ("fit_minors", 0), ("fit_form", 0), ("fit_spread", 0), ("fit_weather", (0, 0)),
                          ("fit_defense", {}), ("fit_fatigue", (1, 2, 3)), ("fit_level", 0)):
         fake(name, result)
     c = crossval.fit(2022)
-    assert len(seen) == 8 and all(2022 not in s and s for s in seen.values())
+    assert len(seen) == 9 and all(2022 not in s and s for s in seen.values())
     assert max(max(s) for s in seen.values()) == 2024                # and never the real test seasons
-    assert set(c) == {"PARAMS", "pitch", "form", "SPREAD", "EFFECTS", "defense", "RECENT", "BASE_CHANCE", "LEVEL"}
+    assert set(c) == {"PARAMS", "minors", "pitch", "form", "SPREAD", "EFFECTS", "defense", "RECENT", "BASE_CHANCE", "LEVEL"}
 
 
 def test_compare_matches_games_by_id(capsys):

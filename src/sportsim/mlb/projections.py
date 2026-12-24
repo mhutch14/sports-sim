@@ -41,7 +41,10 @@ EVENTS = OUTCOMES[:-1]               # everything but "out", which is whatever i
 YEARS_BACK = 3
 PITCH_WEIGHTS_FILE = Path(__file__).with_name("pitch_weights.csv")
 FORM_WEIGHTS_FILE = Path(__file__).with_name("form_weights.csv")
+MINOR_WEIGHTS_FILE = Path(__file__).with_name("minor_weights.csv")
+LEVELS = ["AAA", "AA", "A+"]
 NEWCOMER_PA = 600                    # with this much (weighted) history the newcomer prior is gone
+ROOKIE_PA = 200                      # and with this much, players no longer do worse than their minor-league stats suggest
 
 # outcome: (decay, k, newcomer rate relative to league, change per year of age)
 PARAMS = {
@@ -83,6 +86,7 @@ def _tables(db_path) -> dict:
         "pitches": (db.query("SELECT * FROM pitch_quality", db_path=db_path)
                     if db.has_table("pitch_quality", db_path) else None),
         "form": db.query("SELECT * FROM form", db_path=db_path) if db.has_table("form", db_path) else None,
+        "minors": _minors(db.query("SELECT * FROM minors", db_path=db_path)) if db.has_table("minors", db_path) else None,
         "born": pd.to_datetime(db.query("SELECT mlb_id, MAX(birth_date) AS d FROM people GROUP BY mlb_id",
                                         db_path=db_path).set_index("mlb_id")["d"]).dt.year,
     }
@@ -129,6 +133,14 @@ def history(group: str, season: int, as_of: str = None, db_path: Path = None) ->
     return out
 
 
+@lru_cache(maxsize=2)
+def minor_weights(group: str) -> pd.DataFrame:
+    """[outcome, ...]: weight of a minor-league PA, MLB rate per level relative to the same rate there, the newcomer rate, and the
+    log change for a player with no MLB history."""
+    w = pd.read_csv(MINOR_WEIGHTS_FILE)
+    return w[w["grp"] == group].set_index("outcome")
+
+
 def league_now(hist: list) -> pd.Series:
     """League rates to project into: the current season if there is one, else the last."""
     return hist[0][2]
@@ -140,8 +152,44 @@ def years_from_peak(ids: pd.Index, season: int, db_path: Path = None) -> np.ndar
     return (age.clip(21, 40) - 28).fillna(0).to_numpy()
 
 
+def minor_history(group: str, season: int, as_of: str = None, db_path: Path = None) -> list:
+    """[(years ago, {level: PA and outcomes relative to that minor league's average})]; [] if not loaded."""
+    t = _tables(db_path)["minors"]
+    out = []
+    for back in range(0 if as_of else 1, YEARS_BACK + 1):
+        got = t.get((group, season - back, "final" if back else as_of)) if t else None
+        if got:
+            out.append((back, got))
+    return out
+
+
+def _minors(d: pd.DataFrame) -> dict:
+    """{(group, season, as_of): {level: table indexed by mlb_id}}"""
+    d = d[d["pa"] > 0].reset_index(drop=True)
+    counts = batting_outcomes(d)
+    keys = [d[c] for c in ("season", "as_of", "grp", "league")]
+    total = counts.groupby(keys).transform("sum")
+    relative = (counts[EVENTS] / total[EVENTS].div(total["pa"], axis=0)).fillna(0).assign(pa=counts["pa"], mlb_id=d["mlb_id"])
+    out = {}
+    for (g, s, day, level), x in relative.groupby([d["grp"], d["season"], d["as_of"], d["level"]]):
+        out.setdefault((g, s, day), {})[level] = x.groupby("mlb_id").sum()
+    return out
+
+
+def minor_sums(minors: list, ids: pd.Index, outcome: str, decay: float) -> tuple:
+    """([player, level] relative events, [player, level] PA), older years counting less."""
+    x, n = np.zeros((len(ids), len(LEVELS))), np.zeros((len(ids), len(LEVELS)))
+    for years_ago, levels in minors:
+        for i, level in enumerate(LEVELS):
+            if level in levels:
+                at = levels[level].index.get_indexer(ids)
+                for total, column in ((x, outcome), (n, "pa")):
+                    total[:, i] += decay ** years_ago * np.where(at >= 0, levels[level][column].to_numpy()[at], 0)
+    return x, n
+
+
 def project_outcome(hist: list, ids: pd.Index, outcome: str, decay: float, k: float, newcomer: float,
-                    aging: float = 0.0, age: np.ndarray = 0) -> np.ndarray:
+                    aging: float = 0.0, age: np.ndarray = 0, minors: list = (), convert: pd.Series = None) -> np.ndarray:
     league = league_now(hist)[outcome]
     x = np.zeros(len(ids))
     n = np.zeros(len(ids))
@@ -150,24 +198,37 @@ def project_outcome(hist: list, ids: pd.Index, outcome: str, decay: float, k: fl
         w = decay ** years_ago
         x += w * c[outcome].fillna(0).to_numpy() * league / lg[outcome]
         n += w * c["pa"].fillna(0).to_numpy()
+    rookie = 0.0
+    if minors:
+        newcomer = convert["newcomer"]
+        rookie = convert["rookie"] * np.clip(1 - n / ROOKIE_PA, 0, 1)
     prior = league * (1 + (newcomer - 1) * np.clip(1 - n / NEWCOMER_PA, 0, 1))
-    return (x + k * prior) / (n + k) * np.exp(aging * age)
+    if minors:
+        events, pa = minor_sums(minors, ids, outcome, decay)
+        x += convert["weight"] * league * events @ convert[LEVELS].to_numpy(float)
+        n += convert["weight"] * pa.sum(axis=1)
+    return (x + k * prior) / (n + k) * np.exp(aging * age + rookie)
 
 
 def project(group: str, season: int, as_of: str = None, ids=None, db_path: Path = None, params: dict = None,
-            pitch_quality: bool = True, form: bool = True, spread: bool = True) -> pd.DataFrame:
+            pitch_quality: bool = True, form: bool = True, spread: bool = True, minors: bool = True,
+            convert: pd.DataFrame = None) -> pd.DataFrame:
     """
     Park-neutral projected rates (p_so ... p_out), indexed by mlb_id.
     group: "hitting" or "pitching". as_of: a snapshot date such as "2026-06-01".
     ids: players to project; anyone without history gets the newcomer projection.
     """
+    farm = minor_history(group, season, as_of, db_path) if minors and params is None else []
+    if farm and convert is None:
+        convert = minor_weights(group)
     params = params or PARAMS[group]
     hist = history(group, season, as_of, db_path)
     if ids is None:
-        ids = sorted(set().union(*(h[1].index for h in hist)))
+        ids = sorted(set().union(*(h[1].index for h in hist), *(t.index for _, levels in farm for t in levels.values())))
     ids = pd.Index(ids, name="mlb_id")
     age = years_from_peak(ids, season, db_path)
-    out = pd.DataFrame({f"p_{o}": project_outcome(hist, ids, o, *params[o], age) for o in EVENTS}, index=ids)
+    out = pd.DataFrame({f"p_{o}": project_outcome(hist, ids, o, *params[o], age, farm, convert.loc[o] if farm else None)
+                        for o in EVENTS}, index=ids)
     if group == "pitching" and pitch_quality:
         z = pitch_features(ids, season, db_path)
         if z is not None:
