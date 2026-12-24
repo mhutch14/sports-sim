@@ -2,15 +2,15 @@
 
 ## MLB Stats API (main source)
 
-JSON at `https://statsapi.mlb.com/api/v1/`, downloaded by `src/sportsim/mlb/scrapers/mlbstats.py`: about 55 requests per season, plus 180 for rosters, 185 for daily pitcher workloads and 15 for fielding positions in the latest four seasons. List endpoints return only 50 rows unless you pass `limit`.
+JSON at `https://statsapi.mlb.com/api/v1/`, downloaded by `src/sportsim/mlb/scrapers/mlbstats.py`: about 65 requests per season (including Baseball Savant's), plus 180 for rosters, 185 for daily pitcher workloads and 15 for fielding positions in the latest four seasons. List endpoints return only 50 rows unless you pass `limit`.
 
 It is the main source because it has what the sim needs and Baseball-Reference's season tables don't: stats up to any date (no peeking in backtests), starting lineups, rosters, splits, and results. `python -m sportsim.mlb.crosscheck` compares the two; their 2026 batting totals are identical.
 
 `src/sportsim/mlb/sim/transitions.csv` (how runners advance) was counted from the play-by-play of 900 randomly chosen 2024 games.
 
-## Baseball Savant (pitch quality, fielding, base-running)
+## Baseball Savant (pitch quality, form, fielding, base-running)
 
-Three CSVs per season from MLB's Statcast site, downloaded by `scrapers/savant.py` as part of `mlbstats`: velocity, whiffs, chases, ground balls and contact quality for each pitcher; runs saved and outs at each position for each fielder; base-running runs for each runner.
+Four CSVs per season from MLB's Statcast site, downloaded by `scrapers/savant.py` as part of `mlbstats`: velocity, whiffs, chases, ground balls and contact quality for each pitcher; expected results, exit velocity, whiffs and pitch speed up to the start of each month for everyone (form); runs saved and outs at each position for each fielder; base-running runs for each runner.
 
 ## Betting lines
 

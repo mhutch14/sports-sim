@@ -8,6 +8,7 @@ For each season it saves these CSVs in data/mlb/<season>/ (then run `db build`):
                                 (as_of = "final") and up to the start of each month
     platoon_<season>.csv        batters' counts vs left- and right-handed pitchers
     pitch_quality_<season>.csv  pitchers' velocity, whiffs, ground balls... (from Baseball Savant)
+    form_<season>.csv           expected results, exit velocity... up to the start of each month (Savant)
     fielding_<season>.csv       runs saved and outs played per position (from Baseball Savant)
     running_<season>.csv        base-running runs (from Baseball Savant)
     people_<season>.csv         bats / throws / birth date
@@ -26,7 +27,7 @@ Usage (from the repo root):
     python -m sportsim.mlb.scrapers.mlbstats --season 2026 --years 9    # everything the backtest needs
     python -m sportsim.mlb.scrapers.mlbstats --refresh           # re-download (e.g. mid-season)
 
-About 55 requests per season, plus 180 for rosters, 185 for daily workloads and 15 for
+About 65 requests per season, plus 180 for rosters, 185 for daily workloads and 15 for
 positions (~5 minutes),
 which are only fetched for the latest four seasons. Files that already exist are skipped unless you pass --refresh.
 """
@@ -38,7 +39,7 @@ from pathlib import Path
 import pandas as pd
 import requests
 
-from sportsim.mlb.scrapers.savant import scrape_fielding, scrape_pitch_quality, scrape_running
+from sportsim.mlb.scrapers.savant import scrape_fielding, scrape_form, scrape_pitch_quality, scrape_running
 
 BASE = "https://statsapi.mlb.com/api/v1"
 DELAY_SECONDS = 0.5
@@ -158,6 +159,10 @@ def scrape_players(season: int) -> pd.DataFrame:
 def scrape_platoon(season: int) -> pd.DataFrame:
     return parse_players(get("stats", stats="statSplits", sitCodes="vl,vr", group="hitting", season=season,
                              sportId=1, gameType="R", playerPool="ALL", limit=5000), "hitting").drop(columns="grp")
+
+
+def scrape_current_form(season: int) -> pd.DataFrame:
+    return scrape_form(season, [d for d in snapshot_dates(season) if pd.Timestamp(d) <= pd.Timestamp.now()])
 
 
 def scrape_people(season: int) -> pd.DataFrame:
@@ -284,7 +289,7 @@ def scrape_team_games(season: int) -> pd.DataFrame:
 
 
 SCRAPES = {"park_splits": scrape_parks, "player_stats": scrape_players, "platoon": scrape_platoon,
-           "pitch_quality": scrape_pitch_quality, "fielding": scrape_fielding, "running": scrape_running,
+           "pitch_quality": scrape_pitch_quality, "form": scrape_current_form, "fielding": scrape_fielding, "running": scrape_running,
            "people": scrape_people, "games": scrape_games, "actives": scrape_actives, "workloads": scrape_workloads,
            "positions": scrape_positions, "weather": scrape_weather, "team_games": scrape_team_games}
 ROSTER_FILES = ("actives", "workloads", "positions")     # many requests, so only for recent seasons

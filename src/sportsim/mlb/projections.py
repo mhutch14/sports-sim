@@ -17,6 +17,10 @@ outcome, per player:
     being a starter. Results allowed are mostly luck; these are mostly skill. Pitch quality
     comes from past seasons only, even during a season.
 
+ 6. During a season: adjust for form. A hitter whose results lag behind how hard he hits the
+    ball is likely to improve, and the other way round. Same for pitchers, plus whether they
+    throw harder or softer than in past seasons.
+
 decay, k and the newcomer prior differ by outcome and were fitted on 2021-2024 with
 `python -m sportsim.mlb.backtest tune`; 2025 and 2026 were kept aside for testing.
 """
@@ -33,6 +37,7 @@ from sportsim.mlb.ratings import OUTCOMES, RATE_COLS, batting_outcomes
 EVENTS = OUTCOMES[:-1]               # everything but "out", which is whatever is left
 YEARS_BACK = 3
 PITCH_WEIGHTS_FILE = Path(__file__).with_name("pitch_weights.csv")
+FORM_WEIGHTS_FILE = Path(__file__).with_name("form_weights.csv")
 NEWCOMER_PA = 600                    # with this much (weighted) history the newcomer prior is gone
 
 # outcome: (decay, k, newcomer rate relative to league, change per year of age)
@@ -71,6 +76,7 @@ def _tables(db_path) -> dict:
         "parks": db.query("SELECT * FROM park_factors", db_path=db_path),
         "pitches": (db.query("SELECT * FROM pitch_quality", db_path=db_path)
                     if db.has_table("pitch_quality", db_path) else None),
+        "form": db.query("SELECT * FROM form", db_path=db_path) if db.has_table("form", db_path) else None,
         "born": pd.to_datetime(db.query("SELECT mlb_id, MAX(birth_date) AS d FROM people GROUP BY mlb_id",
                                         db_path=db_path).set_index("mlb_id")["d"]).dt.year,
     }
@@ -143,7 +149,7 @@ def project_outcome(hist: list, ids: pd.Index, outcome: str, decay: float, k: fl
 
 
 def project(group: str, season: int, as_of: str = None, ids=None, db_path: Path = None, params: dict = None,
-            pitch_quality: bool = True) -> pd.DataFrame:
+            pitch_quality: bool = True, form: bool = True) -> pd.DataFrame:
     """
     Park-neutral projected rates (p_so ... p_out), indexed by mlb_id.
     group: "hitting" or "pitching". as_of: a snapshot date such as "2026-06-01".
@@ -160,6 +166,10 @@ def project(group: str, season: int, as_of: str = None, ids=None, db_path: Path 
         z = pitch_features(ids, season, db_path)
         if z is not None:
             out *= np.exp(z[PITCH_FEATURES].to_numpy() @ pitch_weights().loc[EVENTS, PITCH_FEATURES].to_numpy().T)
+    if form and as_of:
+        z = form_features(group, ids, season, as_of, db_path)
+        if z is not None:
+            out *= np.exp(z.to_numpy() @ form_weights(group).loc[EVENTS, z.columns].to_numpy().T)
     out["p_out"] = 1 - out.sum(axis=1)
     return out[RATE_COLS]
 
@@ -211,3 +221,55 @@ def pitch_features(ids: pd.Index, season: int, db_path: Path = None):
     g = s.groupby("mlb_id")[["g", "gs"]].sum()
     out["starter"] = (g["gs"] / g["g"]).reindex(ids).fillna(AVG_START_SHARE) - AVG_START_SHARE
     return out
+
+
+# --------------------------------------------------------------------------- #
+# Form: this season so far
+# --------------------------------------------------------------------------- #
+LUCK_K = 300                         # PA of "results match contact" mixed in. Rough, not tuned
+FORM_K = {"exit_velocity": ("bip", 40), "solid_speed": ("bip", 40), "whiff": ("pa", 60)}
+FORM_FEATURES = {"hitting": ["luck", *FORM_K], "pitching": ["luck", *FORM_K, "speed_change"]}
+
+
+@lru_cache(maxsize=2)
+def form_weights(group: str) -> pd.DataFrame:
+    """[outcome, feature]: change in log rate per unit of form_features. Written by `backtest tune`."""
+    w = pd.read_csv(FORM_WEIGHTS_FILE)
+    return w[w["grp"] == group].set_index("outcome")
+
+
+def _standard(value: pd.Series, n: pd.Series, k: float) -> pd.Series:
+    """Standard deviations from the n-weighted average, pulled toward 0 in small samples."""
+    n = n.where(value.notna(), 0).fillna(0)
+    v = value.fillna(0)
+    mean = np.average(v, weights=n)
+    return (v - mean) / np.sqrt(np.average((v - mean) ** 2, weights=n)) * n / (n + k)
+
+
+def form_features(group: str, ids: pd.Index, season: int, as_of: str, db_path: Path = None):
+    """
+    What this season's contact says beyond its results, up to `as_of` (0 for anyone unknown):
+    luck          expected minus actual wOBA, in units of 0.1 (positive = better than results show)
+    exit_velocity, solid_speed, whiff   in standard deviations
+    speed_change  pitchers: this season's pitch speed against the last three seasons'
+    None if form isn't loaded for that date.
+    """
+    t = _tables(db_path)["form"]
+    if t is None:
+        return None
+    d = t[(t["grp"] == group) & (t["season"] == season) & (t["as_of"] == as_of) & (t["pa"] > 0)].set_index("mlb_id")
+    if d.empty:
+        return None
+    gap = (d["xwoba"] - d["woba"]).fillna(0)
+    out = pd.DataFrame({"luck": 10 * (gap - np.average(gap, weights=d["pa"])) * d["pa"] / (d["pa"] + LUCK_K)})
+    for f, (n, k) in FORM_K.items():
+        out[f] = _standard(d[f], d[n], k)
+    if group == "pitching":
+        out["speed_change"] = _standard(d["velocity"], d["pa"], PITCH_K["velocity"])
+    out -= np.average(out, weights=d["pa"], axis=0)            # average form changes nothing league-wide
+    out = out.reindex(ids)
+    if group == "pitching":                                    # only means something with a past to compare
+        past = pitch_features(ids, season, db_path)
+        past = past["velocity"].replace(0, np.nan) if past is not None else np.nan
+        out["speed_change"] -= past
+    return out[FORM_FEATURES[group]].fillna(0)

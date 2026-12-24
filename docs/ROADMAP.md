@@ -53,6 +53,8 @@ flowchart LR
 - [x] Bullpen availability: who pitched in the last three days (`fatigue.py`)
 - [x] Real fielding positions (made no measurable difference)
 - [x] Weather (`weather.py`)
+- [x] Hitters' contact quality and in-season form (`projections.py`)
+- [ ] Playing time and depth in the season sim: injuries, backups, more than five starters
 - [ ] Rosters and injuries day by day, instead of at the start of each month
 
 ## Later: Other sports
