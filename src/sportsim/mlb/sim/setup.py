@@ -25,7 +25,7 @@ FEATURES = ("batters", "starters", "handedness", "park", "bullpen", "in_season",
 AVG_STARTER_BF = 21.9                # 900 games from 2024
 # Projections run slightly too kind to hitters: real / predicted league rates over 2023-2024,
 # for every outcome but "out" (which takes up the difference)
-LEVEL = np.array([0.992, 0.984, 0.983, 0.995, 0.978, 0.936, 0.977])
+LEVEL = np.array([0.992, 0.985, 0.988, 0.998, 0.983, 0.935, 0.981])
 BEST_ARMS = 3                        # relievers trusted with close, late games
 
 
