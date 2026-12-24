@@ -30,7 +30,7 @@ from sportsim.mlb.sim import setup
 SEASONS = (2021, 2022, 2023, 2024)
 WEATHER_SEASONS = range(2018, 2023)
 SAVED = db.DATA_DIR / "crossval"
-NEEDED = ("games", "actives", "workloads", "positions", "team_games", "weather", "form", "fielding", "pitch_quality")
+NEEDED = ("games", "actives", "moves", "workloads", "positions", "team_games", "weather", "form", "fielding", "pitch_quality")
 
 # constant -> where the model reads it
 PLACES = {"PARAMS": proj, "SPREAD": proj, "LEVEL": setup, "RECENT": fatigue, "BASE_CHANCE": fatigue, "EFFECTS": weather}

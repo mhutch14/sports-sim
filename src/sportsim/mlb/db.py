@@ -60,6 +60,7 @@ CSV_TABLES = {
     "people": "people",
     "games": "games",
     "actives": "actives",
+    "moves": "moves",
     "forty_man": "forty_man",
     "workloads": "workloads",
     "positions": "positions",

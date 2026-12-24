@@ -58,7 +58,8 @@ flowchart LR
 - [x] Fix overconfidence: pitchers pulled toward average
 - [x] Minor-league stats (tried, no better predictions; on the `minor-leagues` branch)
 - [x] Score on 2021-2024 too, fairly (`crossval.py`)
-- [ ] Rosters and injuries day by day, instead of at the start of each month
+- [x] Bullpens from day-by-day rosters (`rosters.py`; truer, but no better win odds)
+- [ ] Log predictions before each 2027 game, then score them
 
 ## Later: Other sports
 - [ ] Reuse the same layout: `sportsim/<sport>/scrapers`, `sportsim/<sport>/sim`

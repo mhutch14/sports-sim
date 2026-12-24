@@ -49,6 +49,7 @@ src/sportsim/
     ├── projections.py   3 past seasons + this one so far → expected rates per player
     ├── matchup.py       batter × pitcher × handedness → chances for one plate appearance
     ├── defense.py       fielding and base-running → runs per game for a lineup
+    ├── rosters.py       monthly rosters + daily moves → who is active on a given day
     ├── fatigue.py       last three days' pitches → which relievers are available
     ├── weather.py       temperature and wind → multiplier per outcome
     ├── playing_time.py  40-man rosters, injuries, past use → who plays the rest of the season

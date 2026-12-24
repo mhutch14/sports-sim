@@ -65,6 +65,17 @@ The five in bold are clear of luck for the sim. Pitch quality together with pull
 
 **Is the model leaning on seasons it has seen?** Barely. Scoring 2021-2024 with the usual constants looks only 0.4 (-0.1 to +0.9) better than the fair way, and the refitted constants hardly change from one season to the next.
 
+**Daily rosters** (added after the table). Bullpens now come from that day's active roster: the monthly one plus every injury, call-up and trade since (`rosters.py`).
+
+| 2021-2024 | Monthly | Daily |
+|---|---|---|
+| relief appearances made by someone on the list | 83% | **99%** |
+| pitchers right a month later | 75% | **99.6%** |
+| gain in log loss x1000, sim | | -0.3 (-0.7 to +0.2) |
+| gain in log loss x1000, sim + Elo | | -0.1 (-0.4 to +0.2) |
+
+A much truer bullpen, but no better win odds, not even in the last ten days of a month. Swapping one or two relievers moves a game's odds by less than 1 point on average. Kept because it is right and live predictions need it. 4,000 simulations per game; 2025-2026 were not scored.
+
 **Rules of the time.** Doubleheaders in 2021 were 7 innings and are played that way. National League pitchers still batted in 2021, and now bat like pitchers. Neither changes the scores measurably. How runners advance still comes from 2024.
 
 **Limits.** The ideas themselves (which features, what kind of formula) were chosen after looking at 2023-2026, so only the constants are free of peeking. Projected standings and sportsbooks are not covered.

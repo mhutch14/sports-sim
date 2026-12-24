@@ -15,6 +15,7 @@ For each season it saves these CSVs in data/mlb/<season>/ (then run `db build`):
     people_<season>.csv         bats / throws / birth date
     games_<season>.csv          every game: score, starting pitchers, starting lineups
     actives_<season>.csv        active rosters at the start of each month
+    moves_<season>.csv          who joined or left an active roster, and when
     workloads_<season>.csv      who pitched on each day, and how many pitches
     positions_<season>.csv      who started each game at which position
     weather_<season>.csv        temperature, wind and roof for each game
@@ -27,6 +28,7 @@ Usage (from the repo root):
     python -m sportsim.mlb.scrapers.mlbstats                     # 2026 and the three seasons before
     python -m sportsim.mlb.scrapers.mlbstats --season 2026 --years 9    # everything the backtest needs
     python -m sportsim.mlb.scrapers.mlbstats --refresh           # re-download (e.g. mid-season)
+    python -m sportsim.mlb.scrapers.mlbstats --years 1 --refresh --only games moves workloads    # each morning, ~3 minutes
 
 About 65 requests per season, plus 360 for rosters, 185 for daily workloads and 15 for
 positions (~8 minutes),
@@ -216,6 +218,37 @@ def scrape_actives(season: int) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def parse_moves(payload: dict, teams: set) -> pd.DataFrame:
+    """
+    Transactions that change an MLB active roster. action: "in" (called up, off the injured list, signed, claimed),
+    "out" (sent down, injured, cut) or "trade" (new team, same status). team_id: the team joined or left.
+    """
+    rows = []
+    for t in payload["transactions"]:
+        kind, text = t["typeCode"], t.get("description", "")
+        old, new = t.get("fromTeam", {}).get("id"), t.get("toTeam", {}).get("id")
+        action = None
+        if kind == "SC":                                       # status change: the team is always `new`
+            action = "out" if " placed " in text else "in" if " activated " in text or " reinstated " in text else None
+        elif kind in ("CU", "SE", "CLW") or (kind == "SFA" and "minor league" not in text):
+            action = "in" if new in teams else "out"
+        elif kind in ("OPT", "OUT", "RTN", "DES", "REL"):
+            action = "out"
+        elif kind == "TR":
+            action = "trade" if new in teams else "out"
+        team = new if action in ("in", "trade") or kind in ("SC", "DES", "REL") else old
+        if action and team in teams and t.get("person", {}).get("id"):
+            rows.append({"date": t["date"], "mlb_id": t["person"]["id"], "action": action, "team_id": team})
+    return pd.DataFrame(rows, columns=["date", "mlb_id", "action", "team_id"])
+
+
+def scrape_moves(season: int) -> pd.DataFrame:
+    teams = set(parse_teams(get("teams", sportId=1, season=season))["team_id"])
+    months = [(f"{season}-{m:02d}-01", (pd.Timestamp(season, m, 1) + pd.offsets.MonthEnd()).strftime("%Y-%m-%d")) for m in range(3, 11)]
+    return pd.concat([parse_moves(get("transactions", sportId=1, startDate=a, endDate=b), teams)
+                      for a, b in months if pd.Timestamp(a) <= pd.Timestamp.now()], ignore_index=True).drop_duplicates()
+
+
 def parse_forty_man(payload: dict, day: str, team: int) -> pd.DataFrame:
     """40-man roster with each player's status: A active, D7-D60 injured list, RM in the minors, others on leave."""
     return pd.DataFrame([{"as_of": day, "team_id": team, "mlb_id": p["person"]["id"], "pos": p["position"]["abbreviation"],
@@ -304,19 +337,19 @@ def scrape_team_games(season: int) -> pd.DataFrame:
 
 SCRAPES = {"park_splits": scrape_parks, "player_stats": scrape_players, "platoon": scrape_platoon,
            "pitch_quality": scrape_pitch_quality, "form": scrape_current_form, "fielding": scrape_fielding, "running": scrape_running,
-           "people": scrape_people, "games": scrape_games, "actives": scrape_actives, "forty_man": scrape_forty_man, "workloads": scrape_workloads,
+           "people": scrape_people, "games": scrape_games, "actives": scrape_actives, "moves": scrape_moves, "forty_man": scrape_forty_man, "workloads": scrape_workloads,
            "positions": scrape_positions, "weather": scrape_weather, "team_games": scrape_team_games}
-ROSTER_FILES = ("actives", "forty_man", "workloads", "positions")     # many requests, so only for the seasons we score
+ROSTER_FILES = ("actives", "moves", "forty_man", "workloads", "positions")     # many requests, so only for the seasons we score
 ROSTERS_FROM = 2021
 
 
-def scrape_season(season: int, csv_root: Path = None, refresh: bool = False, rosters: bool = True) -> list:
+def scrape_season(season: int, csv_root: Path = None, refresh: bool = False, rosters: bool = True, only=None) -> list:
     folder = Path(csv_root or CSV_ROOT) / str(season)
     folder.mkdir(parents=True, exist_ok=True)
     done = []
     for name, scrape in SCRAPES.items():
         path = folder / f"{name}_{season}.csv"
-        if (path.exists() and not refresh) or (name in ROSTER_FILES and not rosters):
+        if (only and name not in only) or (path.exists() and not refresh) or (name in ROSTER_FILES and not rosters):
             continue
         scrape(season).to_csv(path, index=False)
         done.append(name)
@@ -328,9 +361,10 @@ def main():
     ap.add_argument("--season", type=int, default=2026, help="latest season to fetch")
     ap.add_argument("--years", type=int, default=4, help="how many seasons, counting back")
     ap.add_argument("--refresh", action="store_true", help="re-download files that already exist")
+    ap.add_argument("--only", nargs="+", choices=list(SCRAPES), metavar="FILE", help=f"just these: {' '.join(SCRAPES)}")
     args = ap.parse_args()
     for season in range(args.season - args.years + 1, args.season + 1):
-        print(f"{season}: {', '.join(scrape_season(season, refresh=args.refresh, rosters=season >= min(ROSTERS_FROM, args.season - 3))) or 'already downloaded'}", flush=True)
+        print(f"{season}: {', '.join(scrape_season(season, refresh=args.refresh, only=args.only, rosters=season >= min(ROSTERS_FROM, args.season - 3))) or 'already downloaded'}", flush=True)
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@
 Who is playing, and against whom: turns scheduled games into the chances engine.py needs.
 
 For each game: the nine starters in batting order, the starting pitcher and how long he
-usually lasts, and the relievers on the active roster, less those tired from the last three
+usually lasts, and the relievers on that day's active roster, less those tired from the last three
 days. Fielding changes the other side's hits, walks and strikeouts (defense.py). Every batter-pitcher pair gets
 chances from both projections, handedness, home field and the ballpark.
 
@@ -17,11 +17,11 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from sportsim.mlb import db, defense, fatigue, matchup, parks, projections as proj, weather
+from sportsim.mlb import db, defense, fatigue, matchup, parks, projections as proj, rosters, weather
 from sportsim.mlb.ratings import OUTCOMES, batting_outcomes
 
 FEATURES = ("batters", "starters", "handedness", "park", "bullpen", "in_season", "fielding", "running", "tired_bullpen",
-            "real_positions", "weather", "form")
+            "real_positions", "weather", "form", "daily_rosters")
 AVG_STARTER_BF = 21.9                # 900 games from 2024
 # Projections run slightly too kind to hitters: real / predicted league rates over 2023-2024,
 # for every outcome but "out" (which takes up the difference)
@@ -50,7 +50,7 @@ class Season:
         self.home_field = home_field(splits[splits["season"].between(season - 3, season - 1)])
         self.parks = {r["venue_id"]: np.array([r[c] for c in parks.PF_COLS])
                       for _, r in parks.park_factors(splits, season, before=True).iterrows()}
-        self.actives = db.query("SELECT * FROM actives WHERE season = ?", (season,), db_path=db_path)
+        self.rosters = rosters.Rosters(season, db_path, daily="daily_rosters" in self.features)
         self.snapshots = sorted(db.query("SELECT DISTINCT as_of FROM player_stats WHERE season = ? AND as_of <> 'final'",
                                          (season,), db_path=db_path)["as_of"])
         self.usual_weather = weather.usual(season, db_path)
@@ -116,24 +116,18 @@ class Season:
 
     # ---- bullpens ----------------------------------------------------------- #
     def bullpen(self, team_id: int, date: str):
-        """(ids, weights in close late games, weights otherwise) for relievers on the latest active roster."""
-        days = sorted(self.actives["as_of"].unique())
-        if not days:
-            return (), None, None
-        day = max([d for d in days if d <= date], default=days[0])
-        arms = self._bullpen(team_id, day, self.as_of(date))
+        """(ids, weights in close late games, weights otherwise) for relievers on that day's active roster."""
+        arms = self._bullpen(self.rosters.pitchers(team_id, date), self.as_of(date))
         if not arms:
             return (), None, None
         fresh = self.workloads.available(arms, date) if "tired_bullpen" in self.features else np.ones(len(arms))
         return arms, *fatigue.split_roles(fresh, BEST_ARMS)
 
     @lru_cache(maxsize=512)
-    def _bullpen(self, team_id: int, day: str, as_of) -> tuple:
+    def _bullpen(self, pitchers: tuple, as_of) -> tuple:
         """Relievers, best first."""
-        a = self.actives
-        a = a[(a["team_id"] == team_id) & (a["pos"].isin(["P", "TWP"])) & (a["as_of"] == day)]
         work = self.tables(as_of)["workload"]["start_share"]
-        arms = [i for i in a["mlb_id"] if not work.get(i, 0) >= 0.5]
+        arms = [i for i in pitchers if not work.get(i, 0) >= 0.5]
         if not arms:
             return ()
         woba = self.rates("pitching", arms, as_of) @ np.array([0, .69, .72, .88, 1.25, 1.58, 2.03, 0])
