@@ -59,7 +59,7 @@ flowchart LR
 - [x] Minor-league stats (tried, no better predictions; on the `minor-leagues` branch)
 - [x] Score on 2021-2024 too, fairly (`crossval.py`)
 - [x] Bullpens from day-by-day rosters (`rosters.py`; truer, but no better win odds)
-- [ ] Log predictions before each 2027 game, then score them
+- [x] Log predictions before each 2027 game, then score them (`daily.py`, [DAILY_LOG.md](DAILY_LOG.md)); run it from Opening Day, March 24
 
 ## Later: Other sports
 - [ ] Reuse the same layout: `sportsim/<sport>/scrapers`, `sportsim/<sport>/sim`

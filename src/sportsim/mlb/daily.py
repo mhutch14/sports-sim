@@ -15,7 +15,8 @@ a game is logged once, before its first pitch, with the time, the lineups used a
 version, and `run` and `score` stop if a line that was committed has changed since.
 
 `replay` runs past days as if live. It works on a copy of the database without anything from
-that day on, and reads MLB's own record of what was announced at each hour.
+that day on, and reads the versions MLB kept of each game's page, so a lineup only counts once
+it was up. MLB keeps few of them: a scratch between two versions goes unnoticed.
 """
 
 import argparse
@@ -309,9 +310,8 @@ def replay(first: str, last: str, path: Path, sims: int = SIMS, hours=(12, 15, 1
             n = 0
             for h in hours:
                 at = datetime(day.year, day.month, day.day, tzinfo=EASTERN) + timedelta(hours=h)
-                added, waiting = log_day(path, date, sims, at.astimezone(timezone.utc), known)
-                n += len(added)
-            print(f"{date}: {n} games logged, {len(waiting)} never ready", flush=True)
+                n += len(log_day(path, date, sims, at.astimezone(timezone.utc), known)[0])
+            print(f"{date}: {n} of {len(mlbstats.scheduled(date))} scheduled games logged", flush=True)
         clear_caches()
 
 

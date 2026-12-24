@@ -12,6 +12,7 @@ A game simulator for different sports, driven by real player and team data. **ML
 | Game engine with lineups and bullpens | ✅ Working |
 | Backtest | ✅ Well calibrated; sim + Elo beats Elo alone on 2025-26 ([results](docs/BACKTEST.md)) |
 | Season simulation: standings and playoff odds | ✅ Working |
+| Daily log of win odds, scored afterwards | ✅ Ready for 2027 ([how](docs/DAILY_LOG.md)) |
 | Box scores | ⏳ Planned |
 | Other sports | 💭 Later |
 
@@ -61,6 +62,15 @@ During a season, add `--refresh --years 1` to the download to get the latest sta
 python -m sportsim.mlb.season --date 2026-07-01        # wins, playoff and title odds from that day on
 ```
 
+## Log the odds every day
+
+```bash
+python -m sportsim.mlb.daily run --watch 20            # updates the data, then logs each game once its lineups are posted
+python -m sportsim.mlb.daily score                     # how the log is doing, next to Elo and the home win rate
+```
+
+See [docs/DAILY_LOG.md](docs/DAILY_LOG.md).
+
 ## Check how good it is
 
 ```bash
@@ -103,9 +113,11 @@ sports-sim/
 │       ├── weather.py     # temperature and wind
 │       ├── season.py      # projected standings
 │       ├── backtest.py    # is it any good?
+│       ├── daily.py       # logs win odds before each game, scores them later
 │       ├── ratings.py     # season totals → per-PA outcome rates
 │       └── sim/           # setup.py (who plays), engine.py (the game)
 ├── tests/                 # pytest tests (offline, no network)
+├── predictions/           # the daily log (kept in git)
 ├── data/                  # scraped data + page cache (git-ignored)
 ├── docs/                  # roadmap, architecture, database, data sources, git guide
 ├── .github/workflows/     # automatic tests on push
