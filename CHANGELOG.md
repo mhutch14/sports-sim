@@ -4,6 +4,7 @@ Newest first. Add a line here whenever you finish something worth remembering.
 
 ## 2026-12-24
 - Added the data files for Ballpark, a web page that plays games in the browser (`python -m sportsim.mlb.website --season 2027 --update --out FOLDER`): each player's projected chances, likely lineups and bullpens, projected standings, the schedule and the daily log. `--check FILE` writes games that test the browser's copy of the engine against this one. Model and odds are unchanged.
+- `website` can run every day by itself: next season from November on, today's injured list, injured players out of the likely lineup, and `--log-only`. A GitHub job in the website's repository runs it and the daily log.
 - The downloader now works months before a season: 40-man rosters are read as of today, and having no roster moves yet is fine.
 - Projected standings now tell starters from relievers better (`starter_features` in `playing_time.py`): starts given to the wrong pitcher fell from 33.9% to 30.2% on unseen 2025-26. Win totals don't get measurably better (+0.01, -0.02 to +0.04), and even knowing every future start would gain only about 0.1 wins. No new data needed.
 - Tried tuning the season forecast separately from single games: different weights for sim and Elo by time of year, and a different spread. Fitted on the other seasons of 2021-2024, no version beats today's settings, and even fitting on the seasons being scored gains only 0.04 wins. Left as it was.

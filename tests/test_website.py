@@ -58,3 +58,25 @@ def test_rosters_and_moves_before_the_season(monkeypatch):
     monkeypatch.setattr(mlbstats, "get", lambda path, **kw: roster)
     assert mlbstats.scrape_forty_man(2027)["as_of"].tolist() == ["2026-12-24"]
     assert mlbstats.scrape_moves(2027).empty and "action" in mlbstats.scrape_moves(2027)
+
+
+def test_from_november_the_next_season_is_shown():
+    assert [website.upcoming(d) for d in ("2027-03-01", "2027-10-31", "2027-11-01", "2027-12-24")] == [2027, 2027, 2028, 2028]
+
+
+def test_injured_players_go_last_but_keep_their_order():
+    assert website.active_first([3, 1, 4, 2], {4, 2}) == [4, 2, 3, 1]
+
+
+def test_update_adds_todays_rosters(monkeypatch, tmp_path):
+    monkeypatch.setattr(mlbstats, "today", lambda: "2027-06-15")
+    monkeypatch.setattr(mlbstats, "CSV_ROOT", tmp_path)
+    monkeypatch.setattr(daily, "files_needed", lambda s: {})
+    monkeypatch.setattr(website.parks, "build_season", lambda s: None)
+    monkeypatch.setattr(db, "load_season", lambda s: None)
+    (tmp_path / "2027").mkdir()
+    path = tmp_path / "2027" / "forty_man_2027.csv"
+    monkeypatch.setattr(mlbstats, "scrape_season", lambda *a, **k: pd.DataFrame({"as_of": ["2027-06-01"], "mlb_id": [1]}).to_csv(path, index=False))
+    monkeypatch.setattr(mlbstats, "scrape_forty_man", lambda s, days: pd.DataFrame({"as_of": days, "mlb_id": [1]}))
+    website.update(2027)
+    assert pd.read_csv(path)["as_of"].tolist() == ["2027-06-01", "2027-06-15"]

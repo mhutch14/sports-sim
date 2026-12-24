@@ -300,9 +300,9 @@ def parse_forty_man(payload: dict, day: str, team: int) -> pd.DataFrame:
                           "status": p["status"]["code"]} for p in payload.get("roster", [])])
 
 
-def scrape_forty_man(season: int) -> pd.DataFrame:
+def scrape_forty_man(season: int, days=None) -> pd.DataFrame:
     teams = parse_teams(get("teams", sportId=1, season=season))["team_id"]
-    days = [d for d in [min(f"{season}-04-01", today()), *snapshot_dates(season)] if pd.Timestamp(d) <= pd.Timestamp(today())]
+    days = days or [d for d in [min(f"{season}-04-01", today()), *snapshot_dates(season)] if pd.Timestamp(d) <= pd.Timestamp(today())]
     return pd.concat([parse_forty_man(get(f"teams/{t}/roster", rosterType="40Man", date=d), d, t) for d in days for t in teams],
                      ignore_index=True)
 

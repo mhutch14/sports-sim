@@ -1,7 +1,8 @@
 """
 Data files for the Ballpark page on mhutch14.github.io, which plays games in the browser.
 
-    python -m sportsim.mlb.website --season 2027 --update --out ../mhutch14.github.io/pages/ballpark-data
+    python -m sportsim.mlb.website --update --out ../mhutch14.github.io/pages/ballpark-data
+    python -m sportsim.mlb.website --log-only --out ...        # just the daily log, a few seconds
 
     model.json    what the browser's copy of the engine needs: projected chances per player, parks,
                   handedness, how runners move, each team's likely lineup, rotation and bullpen
@@ -11,6 +12,8 @@ Data files for the Ballpark page on mhutch14.github.io, which plays games in the
 
 Only the simulator's own output goes in, plus names, birth hands and the schedule. No player's real
 stats, no betting lines, and no player photos or team logos: the page is public.
+
+A GitHub job in the site's repository (.github/workflows/ballpark.yml) runs this every morning.
 
 Before Opening Day rosters are 40-man ones. `trim` cuts them to a likely bullpen, because relievers
 who will be in the minors would otherwise pitch. Unsigned free agents are on no team.
@@ -41,12 +44,24 @@ FIELDS = .12                         # share of his games a player needs at a po
 SIMS = 20000
 
 
+def upcoming(today: str = None) -> int:
+    """The season to show: from November on, next year's."""
+    today = today or mlbstats.today()
+    return int(today[:4]) + (today[5:7] >= "11")
+
+
 def update(season: int):
     """Download what is missing, this season's files again, and rebuild the database."""
+    today = mlbstats.today()
     for s, files in daily.files_needed(season).items():
+        if old := daily._from_mid_season(s, files):
+            mlbstats.scrape_season(s, refresh=True, only=old)
         mlbstats.scrape_season(s, only=files)
-    started = mlbstats.today() >= f"{season}-05-01"
-    mlbstats.scrape_season(season, refresh=True, only=[*CURRENT, *(IN_SEASON if started else ())])
+    mlbstats.scrape_season(season, refresh=True, only=[*CURRENT, *(IN_SEASON if today >= f"{season}-05-01" else ())])
+    path = mlbstats.CSV_ROOT / str(season) / f"forty_man_{season}.csv"
+    rosters = pd.read_csv(path)
+    if today not in set(rosters["as_of"]):                     # the first of the month is too old to know who is injured
+        pd.concat([rosters, mlbstats.scrape_forty_man(season, [today])], ignore_index=True).to_csv(path, index=False)
     for s in range(daily.ELO_FROM, season + 1):
         db.load_season(s)
     for s in range(season - 5, season + 1):
@@ -96,6 +111,10 @@ def in_order(nine: list, woba: dict) -> list:
     return [ranked[n] for n in ORDER]
 
 
+def active_first(who: list, active: set) -> list:
+    return sorted(who, key=lambda i: i not in active)
+
+
 # ---- the files -------------------------------------------------------------------- #
 def rounded(x, digits=5):
     return np.round(np.asarray(x, float), digits).tolist()
@@ -107,6 +126,7 @@ def model(season: int, date: str, db_path: Path = None) -> dict:
     t = s.tables(day)
     rate = lambda g, who: s.rates(g, who, day)                                       # noqa: E731
     shares = {g: playing_time.shares(g, season, date, rate, db_path) for g in playing_time.SPOTS}
+    active = {g: set(c.loc[c["status"] == "A", "mlb_id"]) for g in shares for c in [playing_time.candidates(g, season, date, db_path)]}
     scores, listed = defense.position_scores(season, db_path)
 
     def fit(i):
@@ -130,7 +150,11 @@ def model(season: int, date: str, db_path: Path = None) -> dict:
         for i in who:
             player(i).update(bat=rounded(chances[i][:-1]), fit=rounded(fit(i), 3), share=round(float(share[i]), 3), **{
                 k[:2]: round(defense.rates(k, season, db_path).get(i, 0.0), 6) for k in defense.PARAMS})
-        nine = in_order(pick_nine(who, share, {i: fit(i) for i in who}), {i: c @ playing_time.WOBA for i, c in chances.items()})
+        try:
+            nine = pick_nine([i for i in who if i in active["hitting"]], share, {i: fit(i) for i in who})
+        except ValueError:                                     # too many injuries for one position
+            nine = pick_nine(who, share, {i: fit(i) for i in who})
+        nine = in_order(nine, {i: c @ playing_time.WOBA for i, c in chances.items()})
         starts = dict(zip(arms["mlb_id"].astype(int), arms["share"]))
         for i, c in zip(starts, rate("pitching", list(starts))):
             player(i).update(pit=rounded(c[:-1]), bf=round(s.starter_bf(i, date), 2), start=round(float(starts[i]), 3))
@@ -140,8 +164,8 @@ def model(season: int, date: str, db_path: Path = None) -> dict:
         row = latest.loc[team]
         teams.append({"id": team, "abbr": row["team"], "venue": int(row["venue_id"]), "elo": round(ratings.get(team, 1500), 1),
                       "division": list(standings.DIVISIONS)[n // 5], "lineup": [i for i, _ in nine],
-                      "bench": [i for i in who if i not in dict(nine)], "starters": list(starts)[:STARTERS],
-                      "arms": list(starts)[STARTERS:], "pen": pen})
+                      "bench": active_first([i for i in who if i not in dict(nine)], active["hitting"]),
+                      "starters": active_first(starts, active["pitching"])[:STARTERS], "arms": active_first(starts, active["pitching"])[STARTERS:], "pen": pen})
     usual = s.usual_weather
     venue = latest.drop_duplicates("venue_id").set_index("venue_id")["venue"]
     trans = pd.read_csv(Path(engine.__file__).with_name("transitions.csv"))
@@ -211,21 +235,25 @@ def check_file(m: dict, season: int, date: str, sims: int = 100000, db_path: Pat
 
 def main():
     ap = argparse.ArgumentParser(description="Write the data files for the Ballpark web page")
-    ap.add_argument("--season", type=int, default=int(mlbstats.today()[:4]))
+    ap.add_argument("--season", type=int, default=upcoming(), help="default: this year's, from November next year's")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--update", action="store_true", help="download the latest rosters, schedule and results first")
+    ap.add_argument("--logs", type=Path, default=daily.LOG_DIR, help="folder of the daily logs, <season>.csv (default: predictions/)")
+    ap.add_argument("--log-only", action="store_true", help="write only log.json")
     ap.add_argument("--check", type=Path, metavar="FILE", help="also write test games for the browser copy of the engine")
     args = ap.parse_args()
     if args.update:
         update(args.season)
-    date = as_of(args.season)
-    if mlbstats.today() < date:
-        trim(setup.Season(args.season), date)
     args.out.mkdir(parents=True, exist_ok=True)
-    m = model(args.season, date)
-    files = {args.out / "model.json": m, args.out / "season.json": season_file(args.season, date), args.out / "log.json": log_file(args.season)}
-    if args.check:
-        files[args.check] = check_file(m, args.season, date)
+    files = {args.out / "log.json": log_file(args.season, args.logs / f"{args.season}.csv")}
+    if not args.log_only:
+        date = as_of(args.season)
+        if mlbstats.today() < date:
+            trim(setup.Season(args.season), date)
+        m = model(args.season, date)
+        files |= {args.out / "model.json": m, args.out / "season.json": season_file(args.season, date)}
+        if args.check:
+            files[args.check] = check_file(m, args.season, date)
     for path, d in files.items():
         path.write_text(json.dumps(d, separators=(",", ":"), ensure_ascii=False, allow_nan=False), encoding="utf-8")
         print(f"{path}: {path.stat().st_size / 1000:.0f} KB")

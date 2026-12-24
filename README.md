@@ -75,7 +75,7 @@ See [docs/DAILY_LOG.md](docs/DAILY_LOG.md).
 ## Put it on the website
 
 ```bash
-python -m sportsim.mlb.website --season 2027 --update --out ../mhutch14.github.io/pages/ballpark-data
+python -m sportsim.mlb.website --update --out ../mhutch14.github.io/pages/ballpark-data
 ```
 
 Writes the data for the Ballpark page, which has its own copy of the engine in JavaScript. If you change the engine or `setup.py`, change `pages/ballpark-core.js` there too, and add `--check ../mhutch14.github.io/tests/unit/fixtures/ballpark-check.json` to test one against the other.

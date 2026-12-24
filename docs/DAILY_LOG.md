@@ -41,7 +41,7 @@ Both work and need no account or key. Pick **one** place to run it.
 - **Computer:** keep the `data` folder. If it is missing, the first run downloads just what the odds need (8 to 9 minutes) and builds the database.
 - **Cloud machine that starts empty:** do `git pull` and `pip install -e .` first and push `predictions/` afterwards, or the log is lost with the machine. Every start repeats that download, so one long `--watch` run beats several short ones.
 
-Nothing is scheduled: someone, or something you set up, has to start it.
+**It is scheduled** from Opening Day 2027, once the Ballpark page is live: a GitHub job in the website's repository ([ballpark.yml](https://github.com/mhutch14/mhutch14.github.io/blob/master/.github/workflows/ballpark.yml)) looks every 20 minutes on game days. Its log is in that repository, in `ballpark-log/2027.csv`, where the page reads it. To score it, copy it to a folder and run `python -m sportsim.mlb.daily score --log 2027.csv`, or look at the page's Track record tab. Don't also run it here, or there will be two logs.
 
 ## Dry run: July 20 to August 2, 2026
 
