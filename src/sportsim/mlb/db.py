@@ -316,8 +316,11 @@ def main():
         seasons = [args.season] if args.season else seasons_available()
         if not seasons:
             sys.exit(f"No seasons in {CSV_ROOT}. Run: python -m sportsim.mlb.scrapers.bref")
+        from sportsim.mlb import ratings          # imported here: ratings itself imports db
         for s in seasons:
             counts = load_season(s)
+            if counts.get("batting_totals"):
+                counts.update(ratings.build_season(s))
             print(f"{s}: " + ", ".join(f"{t}={n}" for t, n in counts.items() if n))
         print(f"Database: {DB_PATH.relative_to(REPO_ROOT)}")
     elif args.cmd == "tables":

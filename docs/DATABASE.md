@@ -6,7 +6,7 @@ SQLite: free, a single file (`data/sportsim.db`), built into Python. No server t
 
 ```bash
 python -m sportsim.mlb.scrapers.bref     # 1. scrape → data/mlb/2026/*.csv
-python -m sportsim.mlb.db build          # 2. load every season found → data/sportsim.db
+python -m sportsim.mlb.db build          # 2. load every season found → data/sportsim.db (also builds ratings)
 python -m sportsim.mlb.db tables         # 3. check row counts
 ```
 
@@ -24,6 +24,8 @@ erDiagram
     players ||--o{ pitching : player_id
     players ||--|| batting_totals : player_id
     players ||--|| pitching_totals : player_id
+    batting_totals ||--|| batting_ratings : player_id
+    pitching_totals ||--|| pitching_ratings : player_id
 
     teams { int season  text team_id  text team_name }
     players { int season  text player_id  text name  text bats  text throws  text teams }
@@ -31,9 +33,29 @@ erDiagram
     batting_totals { int season  text player_id  text teams  int pa  int hr  real ba  real ops }
     pitching { int season  text team  text player_id  real ip  int so  real era }
     pitching_totals { int season  text player_id  text teams  real ip  int so  real era  real whip }
+    batting_ratings { int season  text player_id  int pa  real p_so  real p_hr  real p_out }
+    pitching_ratings { int season  text player_id  int bf  real p_so  real p_hr  real p_out }
 ```
 
 Every table has `season`. Always join on **`season` + `player_id`** (or `season` + `team`).
+
+## Ratings: `league_rates`, `batting_ratings`, `pitching_ratings`
+
+Built from the season totals by `sportsim.mlb.ratings` (automatically at the end of `db build`, or on its own with `python -m sportsim.mlb.ratings build`). They hold the chance of each way a plate appearance can end, which is what the sim engine rolls against:
+
+| Column | Outcome |
+|---|---|
+| `p_so` | strikeout |
+| `p_bb` | walk (includes intentional) |
+| `p_hbp` | hit by pitch |
+| `p_1b` / `p_2b` / `p_3b` / `p_hr` | single / double / triple / home run |
+| `p_out` | ball in play that isn't a hit (includes sacrifices and reaching on error) |
+
+Each row adds up to 1. `league_rates` has one row per season (the league average); the rating tables have one row per player per season, with `pa` (batters) or `bf` (batters faced, pitchers).
+
+**Small samples are regressed toward league average.** Each outcome mixes in a fixed number of league-average PA: `rate = (count + k × league) / (PA + k)`. k is small for skills that show up fast (strikeouts, 60 PA) and large for noisy ones (doubles and triples, 1,610 PA), so a 650-PA regular keeps most of his own numbers and a 5-PA call-up is rated close to average. The k values (`BATTER_K`, `PITCHER_K` in `ratings.py`) are approximate stabilization points from published reliability research and can be tuned.
+
+**Pitchers:** the scraped pitching table has hits and HR allowed but not doubles or triples, so a pitcher's non-HR hits are rated together and split into 1B / 2B / 3B using that season's league mix.
 
 ## `batting` vs `batting_totals`
 
@@ -98,6 +120,9 @@ python -m sportsim.mlb.db query "SELECT name, pos, pa, ba, obp, slg FROM batting
 
 # Left-handed relievers
 python -m sportsim.mlb.db query "SELECT p.name, p.teams, t.g, t.so9, t.era FROM players p JOIN pitching_totals t USING (season, player_id) WHERE p.throws='L' AND t.gs = 0 AND t.g >= 30"
+
+# Highest home-run rating (regressed, so part-timers don't top the list on luck)
+python -m sportsim.mlb.db query "SELECT name, teams, pa, round(p_hr, 3) AS p_hr, round(p_so, 3) AS p_so FROM batting_ratings WHERE season=2026 ORDER BY p_hr DESC LIMIT 10"
 ```
 
 From Python (e.g. in the sim code):

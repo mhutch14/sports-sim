@@ -8,6 +8,7 @@ A game simulator for different sports, driven by real player and team data. **ML
 |---|---|
 | MLB data: Baseball-Reference scraper | ✅ Working (team + player season stats, 40-man rosters) |
 | MLB database: SQLite (`data/sportsim.db`) | ✅ Working (season totals, handedness) |
+| MLB ratings: per-PA outcome rates | ✅ Working (regressed to league average) |
 | MLB data: MLB Stats API (live rosters) | ⏳ Planned |
 | MLB sim engine (plate appearance → game) | ⏳ Planned |
 | Season / series simulation | ⏳ Planned |
@@ -22,7 +23,7 @@ flowchart LR
     A[Baseball-Reference] -->|scrapers/bref.py| B[(data/mlb/2026/*.csv)]
     C[MLB Stats API] -.->|planned| B
     B -->|db.py build| DB[(data/sportsim.db)]
-    DB --> D[Player & team ratings]
+    DB -->|ratings.py| D[Player outcome rates]
     D --> E[Plate-appearance model]
     E --> F[Game sim]
     F --> G[Season / series sim]
@@ -47,7 +48,7 @@ python -m sportsim.mlb.scrapers.bref              # 2026 season, ~2 minutes
 python -m sportsim.mlb.scrapers.bref --rosters    # + 40-man rosters
 ```
 
-Then load them into the database:
+Then load them into the database (this also builds the player ratings):
 
 ```bash
 python -m sportsim.mlb.db build
@@ -72,6 +73,7 @@ sports-sim/
 │   └── mlb/
 │       ├── scrapers/      # data collection (bref.py)
 │       ├── db.py          # CSV → SQLite loader + query helper
+│       ├── ratings.py     # season totals → per-PA outcome rates
 │       └── sim/           # simulation engine (coming)
 ├── tests/                 # pytest tests (offline, no network)
 ├── data/                  # scraped data + page cache (git-ignored)
