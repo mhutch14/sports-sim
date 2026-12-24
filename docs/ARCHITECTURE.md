@@ -54,6 +54,7 @@ src/sportsim/
     ├── playing_time.py  40-man rosters, injuries, past use → who plays the rest of the season
     ├── season.py        rest of the schedule → standings and playoff odds
     ├── backtest.py      judge probabilities against real games (see BACKTEST.md)
+    ├── crossval.py      the same on 2021-2024, refitting without the season being scored
     ├── odds.py          sportsbooks' closing odds, matched to games
     ├── crosscheck.py    Stats API vs Baseball-Reference totals
     └── sim/
