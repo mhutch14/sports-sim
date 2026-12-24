@@ -50,6 +50,8 @@ src/sportsim/
     ├── matchup.py       batter × pitcher × handedness → chances for one plate appearance
     ├── defense.py       fielding and base-running → runs per game for a lineup
     ├── fatigue.py       last three days' pitches → which relievers are available
+    ├── weather.py       temperature and wind → multiplier per outcome
+    ├── season.py        rest of the schedule → standings and playoff odds
     ├── backtest.py      judge probabilities against real games (see BACKTEST.md)
     ├── odds.py          sportsbooks' closing odds, matched to games
     ├── crosscheck.py    Stats API vs Baseball-Reference totals

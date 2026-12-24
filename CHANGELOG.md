@@ -3,6 +3,9 @@
 Newest first. Add a line here whenever you finish something worth remembering.
 
 ## 2026-12-24
+- Added projected standings with playoff and title odds (`python -m sportsim.mlb.season`). Much closer than going by the record so far, about equal to Elo alone.
+- Added weather (`weather.py`, and `--temp` / `--wind` for single games) and corrected the sim's run level: 9.06 runs per game on 2025-26, down from 9.21 (real: 8.93), and totals are predicted better. No gain in win odds.
+- Past games now use real fielding positions instead of inferred ones. No measurable difference.
 - Added fielding (including catcher framing), base-running and tired bullpens to the sim (`defense.py`, `fatigue.py`), from Baseball Savant and daily pitch counts. Small gain on unseen 2025-26 games: +0.8 log loss x1000 for the sim (-0.1 to +1.8). See docs/BACKTEST.md. To get the new data, rerun the `mlbstats` download and `db build`.
 - Pitcher projections now use pitch quality (velocity, whiffs, ground balls...) from Baseball Savant. Error on 2025-2026 is 1.3 and 2.6 wOBA points lower; no measurable change in game predictions.
 - Added a comparison with sportsbooks' closing odds (`sportsim.mlb.odds`, `backtest market`). On 1,614 games of 2026 the books lead sim + Elo narrowly (log loss 0.6794 vs 0.6809). The odds file must be downloaded by hand, see docs/BACKTEST.md.

@@ -14,6 +14,9 @@ For each season it saves these CSVs in data/mlb/<season>/ (then run `db build`):
     games_<season>.csv          every game: score, starting pitchers, starting lineups
     actives_<season>.csv        active rosters at the start of each month
     workloads_<season>.csv      who pitched on each day, and how many pitches
+    positions_<season>.csv      who started each game at which position
+    weather_<season>.csv        temperature, wind and roof for each game
+    team_games_<season>.csv     each team's batting line in each game
 
 The month-by-month snapshots are what make an honest backtest possible: a June game can be
 predicted using only what was known on June 1.
@@ -23,7 +26,8 @@ Usage (from the repo root):
     python -m sportsim.mlb.scrapers.mlbstats --season 2026 --years 9    # everything the backtest needs
     python -m sportsim.mlb.scrapers.mlbstats --refresh           # re-download (e.g. mid-season)
 
-About 25 requests per season, plus 180 for rosters and 185 for daily workloads (~5 minutes),
+About 55 requests per season, plus 180 for rosters, 185 for daily workloads and 15 for
+positions (~5 minutes),
 which are only fetched for the latest four seasons. Files that already exist are skipped unless you pass --refresh.
 """
 
@@ -227,10 +231,63 @@ def scrape_workloads(season: int) -> pd.DataFrame:
     return pd.concat(days, ignore_index=True)
 
 
+POSITION_BATCH = 50
+
+
+def parse_positions(payload: dict) -> pd.DataFrame:
+    """One row per game started in the field (or as DH), from a batch of players' fielding logs."""
+    return pd.DataFrame([{"game_pk": s["game"]["gamePk"], "mlb_id": p["id"], "pos": s["position"]["abbreviation"]}
+                         for p in payload["people"] for block in p.get("stats", []) for s in block["splits"]
+                         if s["stat"].get("gamesStarted")], columns=["game_pk", "mlb_id", "pos"])
+
+
+def scrape_positions(season: int) -> pd.DataFrame:
+    ids = [p["id"] for p in get("sports/1/players", season=season)["people"]
+           if p.get("primaryPosition", {}).get("abbreviation") != "P"]
+    frames = [parse_positions(get("people", personIds=",".join(map(str, ids[i:i + POSITION_BATCH])),
+                                  hydrate=f"stats(group=[fielding],type=[gameLog],season={season},gameType=R)",
+                                  fields="people,id,stats,splits,stat,gamesStarted,position,abbreviation,game,gamePk"))
+              for i in range(0, len(ids), POSITION_BATCH)]
+    return pd.concat(frames, ignore_index=True).drop_duplicates(["game_pk", "mlb_id"])
+
+
+def parse_weather(payload: dict) -> pd.DataFrame:
+    """Wind comes as '7 mph, Out To CF'. Games without a reading are left out."""
+    rows = {}
+    for day in payload["dates"]:
+        for g in day["games"]:
+            w = g.get("weather") or {}
+            if g["status"].get("codedGameState") in ("D", "C") or not w.get("temp"):
+                continue
+            speed, _, direction = w.get("wind", "0 mph, None").partition(" mph, ")
+            rows[g["gamePk"]] = {"game_pk": g["gamePk"], "venue_id": g["venue"]["id"], "temp": int(w["temp"]),
+                                 "wind": int(speed) if speed.isdigit() else 0, "wind_to": direction or "None",
+                                 "sky": w.get("condition")}
+    return pd.DataFrame(rows.values())
+
+
+def scrape_weather(season: int) -> pd.DataFrame:
+    return parse_weather(get("schedule", sportId=1, gameType="R", hydrate="weather", startDate=f"{season}-03-01", endDate=f"{season}-10-15",
+                             fields="dates,games,gamePk,status,codedGameState,venue,id,weather,condition,temp,wind"))
+
+
+def parse_team_games(payload: dict, team_id: int) -> pd.DataFrame:
+    return pd.DataFrame([{"game_pk": s["game"]["gamePk"], "team_id": team_id, "home": int(s["isHome"]),
+                          "pa": s["stat"]["plateAppearances"], **{col: s["stat"][key] for col, key in STATS.items()}}
+                         for block in payload["stats"] for s in block["splits"]])
+
+
+def scrape_team_games(season: int) -> pd.DataFrame:
+    teams = parse_teams(get("teams", sportId=1, season=season))["team_id"]
+    return pd.concat([parse_team_games(get(f"teams/{t}/stats", stats="gameLog", group="hitting", season=season, gameType="R"), t)
+                      for t in teams], ignore_index=True)
+
+
 SCRAPES = {"park_splits": scrape_parks, "player_stats": scrape_players, "platoon": scrape_platoon,
            "pitch_quality": scrape_pitch_quality, "fielding": scrape_fielding, "running": scrape_running,
-           "people": scrape_people, "games": scrape_games, "actives": scrape_actives, "workloads": scrape_workloads}
-ROSTER_FILES = ("actives", "workloads")     # many requests, so only for recent seasons
+           "people": scrape_people, "games": scrape_games, "actives": scrape_actives, "workloads": scrape_workloads,
+           "positions": scrape_positions, "weather": scrape_weather, "team_games": scrape_team_games}
+ROSTER_FILES = ("actives", "workloads", "positions")     # many requests, so only for recent seasons
 
 
 def scrape_season(season: int, csv_root: Path = None, refresh: bool = False, rosters: bool = True) -> list:

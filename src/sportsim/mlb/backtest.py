@@ -30,8 +30,8 @@ from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 import pandas as pd
 
-from sportsim.mlb import db, defense, fatigue, projections as proj
-from sportsim.mlb.ratings import BATTER_K, OUTCOMES
+from sportsim.mlb import db, defense, fatigue, projections as proj, weather
+from sportsim.mlb.ratings import BATTER_K, OUTCOMES, batting_outcomes
 from sportsim.mlb.sim import engine, setup
 
 TRAIN = (2021, 2022, 2023, 2024)
@@ -167,6 +167,28 @@ def fit_fatigue(seasons=(2023, 2024), db_path=None) -> tuple:
     shape = (fatigue.DAYS, len(fatigue.BANDS))
     rested = X[:, 2:].sum(axis=1) == 0
     return w[2:].reshape(shape), se[2:].reshape(shape), y[rested].mean()
+
+
+def fit_weather(seasons=range(2018, 2023), db_path=None) -> tuple:
+    """(weather.EFFECTS, standard errors): Poisson regression of each game's outcomes on its weather, within park and season."""
+    marks = ",".join("?" * len(seasons))
+    d = db.query(f"""SELECT t.*, w.venue_id, w.temp, w.wind, w.wind_to FROM team_games t JOIN weather w USING (season, game_pk)
+                     WHERE t.season IN ({marks})""", tuple(seasons), db_path=db_path)
+    n = batting_outcomes(d)
+    d["heat"], d["out"] = d["temp"] / 10, weather.outward(d["wind"], d["wind_to"]) / 10
+    where = [d["season"], d["venue_id"]]
+    pa = n["pa"].groupby(where).transform("sum")
+    X = np.column_stack([np.ones(len(d)), *(d[c] - (d[c] * n["pa"]).groupby(where).transform("sum") / pa for c in ("heat", "out"))])
+    fit, se = {}, {}
+    for o in proj.EVENTS:
+        base = (n["pa"] * n[o].groupby(where).transform("sum") / pa).to_numpy()
+        b = np.zeros(3)
+        for _ in range(15):
+            q = base * np.exp(X @ b)
+            H = (X * q[:, None]).T @ X
+            b += np.linalg.solve(H, X.T @ (n[o].to_numpy() - q))
+        fit[o], se[o] = b[1:], np.sqrt(np.diag(np.linalg.inv(H)))[1:]
+    return tuple(pd.DataFrame(x, index=["heat", "wind"]).T for x in (fit, se))
 
 
 def projection_report(seasons=TEST, min_pa: int = 200, db_path=None) -> pd.DataFrame:
@@ -411,6 +433,7 @@ def main():
         fit_pitch_weights().round(4).to_csv(proj.PITCH_WEIGHTS_FILE)
         print(f"Pitch quality weights written to {proj.PITCH_WEIGHTS_FILE.name}. If the constants above changed, "
               "copy them into projections.PARAMS and run this again.")
+        print(f"weather.EFFECTS:\n{fit_weather()[0].round(3).to_string()}")
         print("defense.PARAMS:")
         fit_defense()
         recent, se, rested = fit_fatigue()

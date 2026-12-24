@@ -17,11 +17,15 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from sportsim.mlb import db, defense, fatigue, matchup, parks, projections as proj
+from sportsim.mlb import db, defense, fatigue, matchup, parks, projections as proj, weather
 from sportsim.mlb.ratings import OUTCOMES, batting_outcomes
 
-FEATURES = ("batters", "starters", "handedness", "park", "bullpen", "in_season", "fielding", "running", "tired_bullpen")
+FEATURES = ("batters", "starters", "handedness", "park", "bullpen", "in_season", "fielding", "running", "tired_bullpen",
+            "real_positions", "weather")
 AVG_STARTER_BF = 21.9                # 900 games from 2024
+# Projections run slightly too kind to hitters: real / predicted league rates over 2023-2024,
+# for every outcome but "out" (which takes up the difference)
+LEVEL = np.array([0.992, 0.990, 0.992, 0.997, 0.983, 0.94, 0.993])
 BEST_ARMS = 3                        # relievers trusted with close, late games
 
 
@@ -45,6 +49,14 @@ class Season:
         self.actives = db.query("SELECT * FROM actives WHERE season = ?", (season,), db_path=db_path)
         self.snapshots = sorted(db.query("SELECT DISTINCT as_of FROM player_stats WHERE season = ? AND as_of <> 'final'",
                                          (season,), db_path=db_path)["as_of"])
+        self.usual_weather = weather.usual(season, db_path)
+        self.weather, self.fielded = {}, {}
+        if db.has_table("weather", db_path):
+            w = db.query("SELECT game_pk, temp, wind, wind_to FROM weather WHERE season = ?", (season,), db_path=db_path)
+            self.weather = {pk: rest for pk, *rest in w.itertuples(index=False)}
+        if db.has_table("positions", db_path):
+            p = db.query("SELECT game_pk, mlb_id, pos FROM positions WHERE season = ?", (season,), db_path=db_path)
+            self.fielded = {(pk, i): defense.POSITION_COLUMN[c] for pk, i, c in p.itertuples(index=False) if c in defense.POSITION_COLUMN}
         self.workloads = fatigue.Workloads(season, db_path)
 
     # ---- projections ------------------------------------------------------- #
@@ -119,8 +131,9 @@ class Season:
         return tuple(arms[i] for i in np.argsort(woba))
 
     # ---- one side of one game ------------------------------------------------ #
-    def side_chances(self, lineup, starter, pen_team, venue_id, date, home: bool, saved: dict = None) -> np.ndarray:
-        """[role, lineup spot, outcome] for a lineup against the other team's pitching. `saved`: its fielders' runs per game."""
+    def side_chances(self, lineup, starter, pen_team, venue_id, date, home: bool, saved: dict = None, air=1.0) -> np.ndarray:
+        """[role, lineup spot, outcome] for a lineup against the other team's pitching. `saved`: its fielders' runs
+        per game. `air`: weather multipliers."""
         as_of = self.as_of(date)
         t = self.tables(as_of)
         bat = self.rates("hitting", lineup, as_of)
@@ -139,10 +152,24 @@ class Season:
         out = np.stack([versus([starter])[:, 0], *(np.einsum("sao,a->so", pen, w) if arms else average for w in (late, other))])
         if saved:
             out = defense.shift(out, saved["glove"], saved["framing"])
+        out[..., :-1] *= LEVEL * air
         if "park" in self.features and venue_id in self.parks:
             out[..., :-1] *= self.parks[venue_id]
-            out[..., -1] = 1 - out[..., :-1].sum(axis=-1)
+        out[..., -1] = 1 - out[..., :-1].sum(axis=-1)
         return out
+
+    def positions_in(self, game_pk, lineup):
+        """The positions a lineup really played, if on file and complete."""
+        got = tuple(self.fielded.get((game_pk, i)) for i in lineup)
+        return got if len(got) == 9 and set(got) == set(range(9)) else None
+
+    def air(self, g):
+        """Weather multipliers for a game: from its own temp / wind / wind_to if given, else from the records."""
+        given = [getattr(g, c, None) for c in ("temp", "wind", "wind_to")]
+        reading = given if given[0] is not None else self.weather.get(getattr(g, "game_pk", None))
+        if "weather" not in self.features or reading is None or g.venue_id not in self.usual_weather:
+            return 1.0
+        return weather.multipliers(*reading, self.usual_weather[g.venue_id])
 
     def starter_bf(self, starter, date) -> float:
         if "starters" not in self.features:
@@ -154,13 +181,17 @@ class Season:
         chances = np.empty((len(games), 2, 3, 9, len(OUTCOMES)))
         bf, running = np.empty((len(games), 2)), np.zeros((len(games), 2))
         for n, g in enumerate(games.itertuples()):
-            runs = {t: defense.lineup_runs(ids(getattr(g, f"{t}_lineup")), self.season, self.db_path) for t in ("away", "home")}
+            runs, air = {}, self.air(g)
+            for t in ("away", "home"):
+                lineup = ids(getattr(g, f"{t}_lineup"))
+                known = self.positions_in(getattr(g, "game_pk", None), lineup) if "real_positions" in self.features else None
+                runs[t] = defense.lineup_runs(lineup, self.season, self.db_path, known)
             for s, (us, them) in enumerate((("away", "home"), ("home", "away"))):
                 sp = getattr(g, f"{them}_sp")
                 sp = -1 if pd.isna(sp) else int(sp)
                 chances[n, s] = self.side_chances(ids(getattr(g, f"{us}_lineup")), sp, getattr(g, f"{them}_id"),
                                                   g.venue_id, g.date, home=us == "home",
-                                                  saved=runs[them] if "fielding" in self.features else None)
+                                                  saved=runs[them] if "fielding" in self.features else None, air=air)
                 if "running" in self.features:
                     running[n, s] += runs[us]["running"]
                 if "fielding" in self.features:

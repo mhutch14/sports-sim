@@ -73,6 +73,9 @@ Players are keyed by `mlb_id`, teams by `team_id`. These are different ids from 
 | `fielding` | player and season: runs saved (glove, framing, catching) and outs at each position (from Baseball Savant) |
 | `running` | player and season: base-running runs (from Baseball Savant) |
 | `workloads` | pitcher and day: pitches and batters faced, latest four seasons |
+| `positions` | game and player: position started at, latest four seasons |
+| `weather` | game: first-pitch temperature, wind and sky |
+| `team_games` | team and game: batting line |
 
 Always filter `player_stats` on `as_of`, or players are counted several times.
 
@@ -87,7 +90,7 @@ Built by `sportsim.mlb.parks` during `db build`, if you've run `python -m sports
 - **Shrinkage:** each outcome is pulled toward 1.00 by how noisy it is, measured from the spread between parks.
 - **Ratings are park-neutral:** half of a player's season is in his home park, so `(1 + pf) / 2` is divided out. The sim should call `parks.apply_park(rates, factors)` for the park being played in.
 - **Checked against** MLB's published 2024-26 Statcast factors (26 parks with 3 seasons): correlation 0.93 runs, 0.94 HR, 0.94 2B, 0.97 3B, 0.90 1B, 0.87 SO, 0.66 BB.
-- **Limits:** not split by batter handedness, and no weather or roof status.
+- **Limits:** not split by batter handedness, and roof status only counts through its effect on temperature and wind (`weather.py`).
 
 ## `batting` vs `batting_totals`
 
