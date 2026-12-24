@@ -131,7 +131,18 @@ Honest odds, not sharper ones: the gain in log loss x1000 on 2025-26 is +0.5 (-0
 
 ## Tried and left out: minor-league stats
 
-Triple-A, Double-A and High-A results made hitter projections clearly better on 2025-26 (error 37.2 to 36.0 and 37.3 to 35.8 points), but not pitchers', win odds or standings. The code and the full write-up are on the `minor-leagues` branch.
+Triple-A, Double-A and High-A results made hitter projections clearly better on 2025-26 (error 37.2 to 36.0 and 37.3 to 35.8 points), but not pitchers', win odds or standings. Retested on 2021-2024 with `crossval`, refitting everything without the season being scored (9,718 games, 4,000 simulations each):
+
+| | Without | With |
+|---|---|---|
+| hitters' error, points | 37.9 | **37.1** |
+| pitchers' error, points | 41.1 | 41.1 |
+| gain in log loss x1000, sim | | 0.0 (-0.9 to +0.9) |
+| gain in log loss x1000, sim + Elo | | -0.1 (-0.7 to +0.4) |
+
+For hitters only, the gain for sim + Elo is -0.1 (-0.5 to +0.3). Even in the quarter of games it changes most there is none. **Settled: if minor-league stats help win odds at all, it is by too little to matter.** They could still be useful for rating single hitters.
+
+The first write-up is on the `minor-leagues` branch; `retest-minor-leagues` has the code brought up to date.
 
 ## Form: this season so far
 
