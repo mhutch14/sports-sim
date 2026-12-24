@@ -98,7 +98,12 @@ Triple-A, Double-A and High-A results are converted to their MLB equivalent per 
 | June 1 | 6.21 to 6.17 | 6.25 to 6.22 |
 | August 1 | 4.08 to 4.10 | 3.35 to 3.41 |
 
-Using them for hitters only was worse on 2023-24 games: -0.8 (-1.4 to -0.2) for sim + Elo. Why better hitter projections don't help is not known yet.
+Using them for hitters only was worse on 2023-24 games: -0.8 (-1.4 to -0.2) for sim + Elo. 
+**Where the gain goes** (19,422 lineups, 2021-2024). When the new projections rate a lineup 1 wOBA point higher, that team scores 0.047 more runs (standard error 0.009), so the upgrade is real. But it also allows 0.026 more (0.009), which cancels over half of it.
+
+- **Not steady:** the extra runs allowed show up in 2023 and 2024, not in 2021 or 2022.
+- **Mostly not fielding:** new players with weaker bats do field slightly better, but that explains only about a tenth of it (and is itself within luck).
+- **Partly the teams themselves:** comparing games within the same team and season, it drops to 0.016 (0.011), no longer clear of luck.
 
 ## Fielding, base-running and tired bullpens
 
