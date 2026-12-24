@@ -26,7 +26,7 @@ flowchart LR
 - [x] Turn season stats into per-plate-appearance outcome rates (K, BB, HBP, 1B, 2B, 3B, HR, out) (`ratings.py`)
 - [x] Regress small samples toward league average (per-outcome stabilization points)
 - [x] Park factors per outcome, divided out of ratings (`parks.py`)
-- [ ] Park factors by batter handedness
+- [x] Park factors by batter handedness (small, no measurable gain in win odds)
 
 ## Phase 4: Simulation engine
 - [x] Batter-vs-pitcher matchup model (e.g. log5 / odds-ratio)

@@ -16,6 +16,7 @@ Tables (every one has a `season` column, so many seasons can live together):
     pitching_totals  same for pitching (innings handled as outs, so 6.1 + 2.2 = 9.0)
     rosters          40-man rosters (if scraped with --rosters)
     park_splits      team home/road counts (if downloaded with scrapers.mlbstats)
+    park_sides       the same by the side the batter stands on
 
 `build` then derives park_factors (parks.py) and the rating tables (ratings.py).
 
@@ -51,6 +52,7 @@ CSV_TABLES = {
     "players_pitching": "pitching",
     "rosters": "rosters",
     "park_splits": "park_splits",
+    "park_sides": "park_sides",
     "player_stats": "player_stats",
     "platoon": "platoon",
     "pitch_quality": "pitch_quality",

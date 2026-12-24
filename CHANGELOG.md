@@ -4,6 +4,7 @@ Newest first. Add a line here whenever you finish something worth remembering.
 
 ## 2026-12-24
 - Added box scores (`python -m sportsim.mlb.sim NYY BOS --box`, or `box=BoxScore()` in `engine.simulate`): runs by inning, and what each batter, the starters and the bullpens did. Win odds and scores are unchanged. Relievers share one line, and there are no earned runs, because the engine doesn't model individual relievers or errors.
+- Park factors are now split by the side the batter stands on (`pf_hr_l`, `pf_hr_r`...), shrunk toward the overall factor. No measurable gain in win odds on 2021-2024: +0.2 log loss x1000 for the sim (-0.1 to +0.6), +0.1 for sim + Elo (-0.1 to +0.3). Needs new data: rerun the `mlbstats` download (a few minutes) and `db build`, then `sportsim.mlb.odds` if you use it. Without it everything runs as before.
 - Bullpens now use day-by-day rosters (`rosters.py`): injuries, call-ups and trades count from the day they happen. They cover 99% of real relief appearances, up from 83%, but win odds don't get measurably better. Needs new data: rerun the `mlbstats` download (a minute or two) and `db build`, then `sportsim.mlb.odds` if you use it.
 - `mlbstats --only` downloads just the files you name, for a quick update each morning.
 - Retested minor-league stats on 9,718 games of 2021-2024: slightly better hitter projections, no gain in win odds (-0.1 log loss x1000, -0.7 to +0.4). Still left out.
