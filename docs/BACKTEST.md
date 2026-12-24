@@ -15,15 +15,15 @@ python -m sportsim.mlb.season --check 2025 2026       # projected standings
 ## Ground rules
 - **No peeking.** A game is predicted from past seasons plus the latest start-of-month snapshot. Park factors, handedness and home-field effects come from earlier seasons.
 - **Lineups and starters are the real ones.** They are announced a few hours before a game, so results describe predictions made at that point, not days ahead.
-- **Tune on old seasons, test on new ones.** Projection constants were fitted on 2021-2024, and the Elo blend on 2023-2024. 2025 and 2026 have been scored five times: for the first version, and after adding pitch quality, then fielding, running and tired bullpens, then weather, then form. Playing time was scored on them once too, for standings only. If you change the model, compare on 2023-2024 first. Every time you tune against 2025-2026, they become less of a test.
+- **Tune on old seasons, test on new ones.** Projection constants were fitted on 2021-2024, and the Elo blend on 2023-2024. 2025 and 2026 have been scored seven times: for the first version, and after adding pitch quality, then fielding, running and tired bullpens, then weather, then form, then minor-league stats (left out, see below), then less extreme pitchers. Playing time was scored on them once too, for standings only. If you change the model, compare on 2023-2024 first. Every time you tune against 2025-2026, they become less of a test.
 
 ## Results on 2025-2026 (4,859 games)
 
 | | Log loss | Brier | Winners picked |
 |---|---|---|---|
-| **sim + Elo** | **0.6795** | **0.2433** | 55.9% |
+| **sim + Elo** | **0.6792** | **0.2432** | 55.9% |
 | Elo (team results only) | 0.6817 | 0.2444 | 56.3% |
-| sim | 0.6821 | 0.2446 | 55.3% |
+| sim | 0.6812 | 0.2442 | 55.4% |
 | always the usual home win rate | 0.6908 | 0.2488 | 53.6% |
 | coin flip | 0.6931 | 0.2500 | 46.4% |
 
@@ -33,11 +33,11 @@ Improvement in log loss x1000, with 95% range:
 
 | | Gain |
 |---|---|
-| sim over home win rate | +8.7 (+4.2 to +13.7) |
-| sim over Elo | -0.4 (-3.8 to +3.1): a tie |
-| sim + Elo over Elo | +2.2 (+0.1 to +4.4) |
+| sim over home win rate | +9.6 (+5.3 to +14.3) |
+| sim over Elo | +0.5 (-2.8 to +3.8): a tie |
+| sim + Elo over Elo | +2.5 (+0.5 to +4.5) |
 
-**Calibration** slope: 0.80 for the sim, 0.92 for sim + Elo (1 is perfect, below 1 is overconfident). The sim alone was at 1.01 before pitch quality was added and 0.86 before form, so its favourites are too strong, and a little more so with each addition. Use sim + Elo for probabilities.
+**Calibration** slope: 0.89 for the sim, 0.97 for sim + Elo (1 is perfect, below 1 is overconfident). They were 0.81 and 0.93 before pitchers were pulled toward average, so the sim's favourites are still a little too strong. Use sim + Elo for probabilities.
 
 ## Pitcher projections
 
@@ -47,12 +47,30 @@ Error predicting a pitcher's wOBA allowed, in points, for pitchers with 200+ bat
 |---|---|---|
 | assume everyone is average | 34.0 | 33.2 |
 | results only (before) | 32.6 | 33.0 |
-| **results + pitch quality (now)** | **31.3** | **30.4** |
+| results + pitch quality | 31.3 | 30.4 |
+| **and pulled toward average (now)** | **31.0** | **30.1** |
 | best possible (pure luck remains) | 25.3 | 24.8 |
 
 Pitch quality is velocity, whiffs, chases, ground balls and contact quality over the past three seasons, from Baseball Savant, plus the share of games started. Weights were fitted on 2021-2024 (`pitch_weights.csv`).
 
 **At game level the gain is too small to see**: 0.0 (-2.1 to +2.0) for the sim and +0.2 (-1.0 to +1.4) for sim + Elo, in log loss x1000 on 2025-2026.
+
+## Overconfidence
+
+On 2023-24, real games showed only 73% of the starting-pitcher effect the sim gave, against 94% for lineups. Pitcher projections were too far apart: real differences were about 80% of projected ones. Now each pitcher's rates are pulled a little toward the league's (`SPREAD` in `projections.py`, 5-19% for most outcomes, fitted on 2021-2024). Hitters didn't need it.
+
+| Calibration slope (1 is perfect) | Before | After |
+|---|---|---|
+| sim, 2023-24 | 0.90 | 0.97 |
+| **sim, 2025-26 (unseen)** | **0.81** | **0.89** |
+| sim + Elo, 2023-24 | 0.96 | 0.99 |
+| **sim + Elo, 2025-26 (unseen)** | **0.93** | **0.97** |
+
+Honest odds, not sharper ones: the gain in log loss x1000 on 2025-26 is +0.5 (-0.3 to +1.3) for the sim and +0.1 (-0.4 to +0.5) for sim + Elo. Projected standings don't change measurably.
+
+## Tried and left out: minor-league stats
+
+Triple-A, Double-A and High-A results made hitter projections clearly better on 2025-26 (error 37.2 to 36.0 and 37.3 to 35.8 points), but not pitchers', win odds or standings. The code and the full write-up are on the `minor-leagues` branch.
 
 ## Form: this season so far
 
@@ -115,8 +133,8 @@ Typical error (RMSE) in a team's final wins, and how the ranges held up:
 | 2025-26, unseen | sim + Elo | Elo alone | record so far | real wins inside the 80% range |
 |---|---|---|---|---|
 | April 1 | **8.3** | 8.4 | 10.7 | 83% |
-| June 1 | 6.3 | **6.2** | 6.6 | 83% |
-| August 1 | **3.3** | 3.4 | 3.8 | 92% |
+| June 1 | 6.2 | **6.2** | 6.6 | 82% |
+| August 1 | **3.4** | 3.4 | 3.8 | 92% |
 
 Clearly better than going by the record so far, about equal to Elo. "Record so far" is each team's pace pulled toward .500. The uncertainty in team strength was set on 2023-24, where sim + Elo was ahead of Elo on all three dates (9.7 vs 10.3, 6.2 vs 6.5, 4.1 vs 4.2). That is 60 team-seasons per date, so small gaps mean little. Title odds are untested: there are too few champions to check them against.
 
@@ -141,12 +159,12 @@ Closing odds are the toughest rival: books see injuries, weather and everyone el
 | | Log loss | Brier | Winners picked |
 |---|---|---|---|
 | **sportsbooks** | **0.6794** | **0.2433** | 56.5% |
-| sim + Elo | 0.6801 | 0.2436 | 56.0% |
-| sim | 0.6803 | 0.2437 | 56.6% |
+| sim + Elo | 0.6804 | 0.2438 | 56.1% |
+| sim | 0.6805 | 0.2438 | 55.3% |
 | Elo | 0.6846 | 0.2458 | 55.3% |
 | home win rate | 0.6915 | 0.2492 | 52.9% |
 
-The books' lead in log loss x1000: +0.7 (-2.9 to +4.2) over sim + Elo, +0.9 (-3.7 to +5.6) over the sim, +5.2 (+0.3 to +10.0) over Elo. The books are narrowly ahead of the sim, but one season can't prove it. When sim + Elo and the books differ by 2 points or more, neither is reliably closer to the results. **This is not evidence that the sim can win bets**: that would need beating the books by more than their margin.
+The books' lead in log loss x1000: +1.0 (-2.5 to +4.4) over sim + Elo, +1.0 (-3.4 to +5.3) over the sim, +5.2 (+0.3 to +10.0) over Elo. The books are narrowly ahead of the sim, but one season can't prove it. When sim + Elo and the books differ by 2 points or more, neither is reliably closer to the results. **This is not evidence that the sim can win bets**: that would need beating the books by more than their margin.
 
 **About the data.** 249 games are listed twice with different prices. In 91% of them a neighbouring game of the same series is missing from the file (3% for other games), so one price was probably attached to the wrong game. Both copies are left out. Averaging them instead gives nearly the same answer (+1.7, -1.4 to +5.1, before form was added).
 

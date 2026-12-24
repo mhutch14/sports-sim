@@ -21,6 +21,9 @@ outcome, per player:
     ball is likely to improve, and the other way round. Same for pitchers, plus whether they
     throw harder or softer than in past seasons.
 
+ 7. Pitchers: pull every rate a little toward the league's (SPREAD). The steps above, one on
+    top of the other, make good and bad pitchers look further apart than they turn out to be.
+
 decay, k and the newcomer prior differ by outcome and were fitted on 2021-2024 with
 `python -m sportsim.mlb.backtest tune`; 2025 and 2026 were kept aside for testing.
 """
@@ -61,6 +64,9 @@ PARAMS = {
         "hr": (1.0, 1000, 1.077, 0.0052),
     },
 }
+
+# How much of a pitcher's distance from the league rate (in logs) to keep, per outcome. Hitters come out right as they are.
+SPREAD = np.array([0.92, 0.91, 0.93, 0.81, 0.82, 1.05, 0.9])
 
 
 @lru_cache(maxsize=4)
@@ -149,7 +155,7 @@ def project_outcome(hist: list, ids: pd.Index, outcome: str, decay: float, k: fl
 
 
 def project(group: str, season: int, as_of: str = None, ids=None, db_path: Path = None, params: dict = None,
-            pitch_quality: bool = True, form: bool = True) -> pd.DataFrame:
+            pitch_quality: bool = True, form: bool = True, spread: bool = True) -> pd.DataFrame:
     """
     Park-neutral projected rates (p_so ... p_out), indexed by mlb_id.
     group: "hitting" or "pitching". as_of: a snapshot date such as "2026-06-01".
@@ -170,6 +176,9 @@ def project(group: str, season: int, as_of: str = None, ids=None, db_path: Path 
         z = form_features(group, ids, season, as_of, db_path)
         if z is not None:
             out *= np.exp(z.to_numpy() @ form_weights(group).loc[EVENTS, z.columns].to_numpy().T)
+    if group == "pitching" and spread and params is PARAMS[group]:
+        league = league_now(hist)[EVENTS].to_numpy(float)
+        out = league * (out / league) ** SPREAD
     out["p_out"] = 1 - out.sum(axis=1)
     return out[RATE_COLS]
 

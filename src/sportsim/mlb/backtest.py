@@ -98,7 +98,7 @@ def fit_pitch_weights(seasons=TRAIN, db_path=None) -> pd.DataFrame:
     X, x, base = [], [], []
     for s in seasons:
         actual, league = proj.neutral_counts("pitching", s, "final", db_path)
-        p = proj.project("pitching", s, ids=actual.index, db_path=db_path, pitch_quality=False).to_numpy()
+        p = proj.project("pitching", s, ids=actual.index, db_path=db_path, pitch_quality=False, spread=False).to_numpy()
         p = p * (league / proj.league_now(proj.history("pitching", s, db_path=db_path)))[OUTCOMES].to_numpy(float)
         p /= p.sum(axis=1, keepdims=True)
         X.append(proj.pitch_features(actual.index, s, db_path)[proj.PITCH_FEATURES].to_numpy())
@@ -133,7 +133,7 @@ def fit_form(group: str, seasons=TRAIN, db_path=None) -> pd.DataFrame:
     for s in seasons:
         for m in MONTHS:
             left = rest_of_season(group, s, f"{s}-{m}-01", db_path)
-            p = proj.project(group, s, f"{s}-{m}-01", ids=left.index, db_path=db_path, form=False)[[f"p_{o}" for o in proj.EVENTS]].to_numpy()
+            p = proj.project(group, s, f"{s}-{m}-01", ids=left.index, db_path=db_path, form=False, spread=False)[[f"p_{o}" for o in proj.EVENTS]].to_numpy()
             expected = p * left["pa"].to_numpy()[:, None]
             X.append(proj.form_features(group, left.index, s, f"{s}-{m}-01", db_path).to_numpy())
             x.append(left[proj.EVENTS].to_numpy(float))
@@ -149,8 +149,8 @@ def fit_form(group: str, seasons=TRAIN, db_path=None) -> pd.DataFrame:
     return pd.DataFrame(out, index=proj.FORM_FEATURES[group]).T.rename_axis("outcome")
 
 
-def form_report(seasons=TEST, min_pa: int = 50, db_path=None, weights: dict = None) -> pd.DataFrame:
-    """Error predicting rest-of-season wOBA (points), without and with form. `weights` replaces the ones on file."""
+def form_report(seasons=TEST, min_pa: int = 50, db_path=None) -> pd.DataFrame:
+    """Error predicting rest-of-season wOBA (points), without and with form."""
     rows = []
     for group in ("hitting", "pitching"):
         for s in seasons:
@@ -160,12 +160,7 @@ def form_report(seasons=TEST, min_pa: int = 50, db_path=None, weights: dict = No
                 left = left[left["pa"] >= min_pa]
                 actual = woba(left[OUTCOMES].div(left["pa"], axis=0).add_prefix("p_"))
                 p = proj.project(group, s, f"{s}-{m}-01", ids=left.index, db_path=db_path, form=False)
-                f = p.copy()
-                k = weights[group, s] if weights else proj.form_weights(group)
-                z = proj.form_features(group, left.index, s, f"{s}-{m}-01", db_path)
-                cols = [f"p_{o}" for o in proj.EVENTS]
-                f[cols] *= np.exp(z.to_numpy() @ k.loc[proj.EVENTS, z.columns].to_numpy().T)
-                f["p_out"] = 1 - f[cols].sum(axis=1)
+                f = proj.project(group, s, f"{s}-{m}-01", ids=left.index, db_path=db_path)
                 for name, table in zip(err, (p, f)):
                     e = woba(table) - actual
                     err[name].append(e - np.average(e, weights=left["pa"]))
@@ -173,6 +168,27 @@ def form_report(seasons=TEST, min_pa: int = 50, db_path=None, weights: dict = No
             w = pd.concat(w)
             rows.append({"group": group, "season": s, **{n: 1000 * np.sqrt(np.average(pd.concat(e) ** 2, weights=w)) for n, e in err.items()}})
     return pd.DataFrame(rows)
+
+
+def fit_spread(seasons=TRAIN, db_path=None) -> np.ndarray:
+    """projections.SPREAD: slope of real on projected pitcher rates, in logs, preseason and at each month's start."""
+    rows = []
+    for s in seasons:
+        for day in (None, *(f"{s}-{m}-01" for m in MONTHS)):
+            real = rest_of_season("pitching", s, day, db_path) if day else proj.neutral_counts("pitching", s, "final", db_path)[0]
+            league = proj.league_now(proj.history("pitching", s, day, db_path))[proj.EVENTS].to_numpy(float)
+            p = proj.project("pitching", s, day, ids=real.index, db_path=db_path, spread=False)[[f"p_{o}" for o in proj.EVENTS]]
+            rows.append((np.log(p.to_numpy() / league), league * real["pa"].to_numpy(float)[:, None], real[proj.EVENTS].to_numpy(float)))
+    keep = np.ones(len(proj.EVENTS))
+    for _ in range(12):
+        up, down = 0.0, 0.0
+        for x, base, k in rows:
+            q = base * np.exp(keep * x)
+            q *= k.sum(axis=0) / q.sum(axis=0)                 # the average pitcher isn't what is being tested
+            c = x - (x * q).sum(axis=0) / q.sum(axis=0)
+            up, down = up + (c * (k - q)).sum(axis=0), down + (c ** 2 * q).sum(axis=0)
+        keep += up / down
+    return keep
 
 
 ROLE_SHARE = np.array([.60, .13, .27])      # of plate appearances: starter, best relievers, the rest
@@ -551,6 +567,7 @@ def main():
               "copy them into projections.PARAMS and run this again.")
         pd.concat([fit_form(g).round(4).assign(grp=g) for g in ("hitting", "pitching")]).to_csv(proj.FORM_WEIGHTS_FILE)
         proj.form_weights.cache_clear()
+        print(f"projections.SPREAD (copy it before the ones below): {fit_spread().round(2).tolist()}")
         fit_playing_time().round(3).to_csv(playing_time.WEIGHTS_FILE)
         playing_time.weights.cache_clear()
         print(f"weather.EFFECTS:\n{fit_weather()[0].round(3).to_string()}")

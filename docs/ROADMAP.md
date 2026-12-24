@@ -55,7 +55,8 @@ flowchart LR
 - [x] Weather (`weather.py`)
 - [x] Hitters' contact quality and in-season form (`projections.py`)
 - [x] Playing time and depth in the season sim: injuries, backups, more than five starters (`playing_time.py`)
-- [ ] Minor-league and overseas stats, so prospects and call-ups aren't all rated the same
+- [x] Fix overconfidence: pitchers pulled toward average
+- [x] Minor-league stats (tried, no better predictions; on the `minor-leagues` branch)
 - [ ] Rosters and injuries day by day, instead of at the start of each month
 
 ## Later: Other sports

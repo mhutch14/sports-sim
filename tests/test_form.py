@@ -85,3 +85,12 @@ def test_parse_form():
     assert savant.parse_form("", 2024).empty and savant.parse_form(head + "\n", 2024).empty
     with pytest.raises(ValueError, match="lacks"):
         savant.parse_form("player_id,pa\n1,2\n", 2024)
+
+
+def test_pitchers_are_pulled_toward_the_league_but_hitters_are_not(form_db):
+    cols = [f"p_{o}" for o in OUTCOMES[:-1]]
+    for group in ("hitting", "pitching"):
+        p, raw = (proj.project(group, 2026, DAY, ids=[1, 2], db_path=form_db, spread=s) for s in (True, False))
+        assert p.sum(axis=1).to_numpy() == pytest.approx(1)
+        gap, before = (np.log(x.loc[1, cols] / x.loc[2, cols]).to_numpy(float) for x in (p, raw))
+        assert gap == pytest.approx(before * (proj.SPREAD if group == "pitching" else 1))
