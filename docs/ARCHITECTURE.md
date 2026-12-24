@@ -41,13 +41,15 @@ src/sportsim/
 └── mlb/
     ├── scrapers/
     │   ├── bref.py      fetch + parse + save CSVs
-    │   └── mlbstats.py  MLB Stats API: team home/road splits
+    │   ├── mlbstats.py  MLB Stats API: stats, games, lineups, rosters
+    │   └── savant.py    Baseball Savant: pitch quality
     ├── db.py            CSVs → SQLite, season totals, query helper
     ├── parks.py         home/road splits → park factors; neutralize ratings, apply a park
     ├── ratings.py       season totals → per-PA outcome rates (league_rates, *_ratings tables)
     ├── projections.py   3 past seasons + this one so far → expected rates per player
     ├── matchup.py       batter × pitcher × handedness → chances for one plate appearance
     ├── backtest.py      judge probabilities against real games (see BACKTEST.md)
+    ├── odds.py          sportsbooks' closing odds, matched to games
     ├── crosscheck.py    Stats API vs Baseball-Reference totals
     └── sim/
         ├── setup.py     who plays: lineups, starters, bullpens, park, home field

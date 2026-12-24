@@ -2,6 +2,7 @@
 Is the model any good? Check it against seasons it has not seen.
 
     python -m sportsim.mlb.backtest games           # win probabilities for every 2025-26 game
+    python -m sportsim.mlb.backtest market          # against sportsbooks (needs odds.py)
     python -m sportsim.mlb.backtest features        # the same, adding one feature at a time
     python -m sportsim.mlb.backtest projections     # player projections vs simpler methods
     python -m sportsim.mlb.backtest tune            # refit projection constants on 2021-2024
@@ -89,6 +90,31 @@ def tune(seasons=TRAIN, db_path=None) -> dict:
     return {g: {o: _fit_outcome(g, o, seasons, db_path) for o in proj.EVENTS} for g in ("hitting", "pitching")}
 
 
+PITCH_RIDGE = 500                    # keeps the weights small; results barely depend on it
+
+
+def fit_pitch_weights(seasons=TRAIN, db_path=None) -> pd.DataFrame:
+    """How pitch quality changes each outcome, given the projection from results alone (Poisson ridge regression)."""
+    X, x, base = [], [], []
+    for s in seasons:
+        actual, league = proj.neutral_counts("pitching", s, "final", db_path)
+        p = proj.project("pitching", s, ids=actual.index, db_path=db_path, pitch_quality=False).to_numpy()
+        p = p * (league / proj.league_now(proj.history("pitching", s, db_path=db_path)))[OUTCOMES].to_numpy(float)
+        p /= p.sum(axis=1, keepdims=True)
+        X.append(proj.pitch_features(actual.index, s, db_path)[proj.PITCH_FEATURES].to_numpy())
+        x.append(actual[proj.EVENTS].to_numpy(float))
+        base.append(p[:, :-1] * actual["pa"].to_numpy(float)[:, None])
+    X, x, base = map(np.concatenate, (X, x, base))
+    out = {}
+    for i, o in enumerate(proj.EVENTS):
+        b = np.zeros(X.shape[1])
+        for _ in range(12):
+            q = base[:, i] * np.exp(X @ b)
+            b += np.linalg.solve((X * q[:, None]).T @ X + PITCH_RIDGE * np.eye(len(b)), X.T @ (x[:, i] - q) - PITCH_RIDGE * b)
+        out[o] = b
+    return pd.DataFrame(out, index=proj.PITCH_FEATURES).T.rename_axis("outcome")
+
+
 def projection_report(seasons=TEST, min_pa: int = 200, db_path=None) -> pd.DataFrame:
     """
     Error predicting next-season wOBA (in points, PA-weighted, park-neutral).
@@ -111,7 +137,8 @@ def projection_report(seasons=TEST, min_pa: int = 200, db_path=None) -> pd.DataF
             luck = ((league * WOBA**2).sum() - (league * WOBA).sum() ** 2) / w
             row = {"group": group, "season": s, "players": len(actual)}
             for name, params in methods.items():
-                err = woba(proj.project(group, s, ids=actual.index, db_path=db_path, params=params)) - target
+                err = woba(proj.project(group, s, ids=actual.index, db_path=db_path, params=params,
+                                        pitch_quality=params is None)) - target
                 err -= np.average(err, weights=w)            # league-wide drift isn't a player error
                 row[name] = 1000 * np.sqrt(np.average(err**2, weights=w))
             row["luck"] = 1000 * np.sqrt(np.average(luck, weights=w))
@@ -273,6 +300,34 @@ def games_report(seasons=TEST, sims: int = 1000):
     return pred
 
 
+def market_report(sims: int = 1000):
+    """The sim against sportsbooks' closing odds, on the games we have odds for."""
+    if not db.has_table("odds"):
+        raise SystemExit("No odds loaded. See the instructions at the top of odds.py")
+    odds = db.query("SELECT game_pk, season, p_market FROM odds")
+    seasons = sorted(odds["season"].unique())
+    pred = add_rivals(pd.concat(predict_many([(int(s), setup.FEATURES, sims) for s in seasons]), ignore_index=True))
+    pred = pred.merge(odds[["game_pk", "p_market"]], on="game_pk")
+    y = pred["home_win"].to_numpy(float)
+    print(f"{len(pred)} games with closing odds, seasons {', '.join(map(str, seasons))}\n")
+    print(score_table(pred, {"sportsbooks": "p_market", "sim + Elo": "blend", "sim": "p_home", "Elo": "elo",
+                             "home team": "home team"}).round(4).to_string())
+    print("\nHow far behind the sportsbooks (log loss x1000, 95% range):")
+    for name, c in (("sim + Elo", "blend"), ("sim", "p_home"), ("Elo", "elo")):
+        gain, lo, hi = gain_range(log_loss(pred["p_market"], y), log_loss(pred[c], y), pred["date"])
+        print(f"  {name:10} {1000 * gain:+.1f}  ({1000 * lo:+.1f} to {1000 * hi:+.1f})")
+    ours, books = pred["blend"], pred["p_market"]
+    print(f"\nCorrelation of our probabilities with theirs: {ours.corr(books):.2f}")
+    print("\nWhen we disagree, who is right? (home win chance, %)")
+    d = pd.DataFrame({"gap": ours - books, "ours": ours, "books": books, "won": y})
+    d["we are"] = pd.cut(d["gap"], [-1, -.05, -.02, .02, .05, 1],
+                         labels=["5+ lower", "2-5 lower", "within 2", "2-5 higher", "5+ higher"])
+    t = d.groupby("we are", observed=True).agg(games=("won", "size"), ours=("ours", "mean"), books=("books", "mean"), won=("won", "mean"))
+    t[["ours", "books", "won"]] *= 100
+    print(t.round(1).to_string())
+    return pred
+
+
 def features_report(seasons=TEST, sims: int = 1000):
     steps = [setup.FEATURES[:n] for n in range(len(setup.FEATURES) + 1)]
     preds = predict_many([(s, f, sims) for f in steps for s in seasons])
@@ -292,15 +347,20 @@ def features_report(seasons=TEST, sims: int = 1000):
 # --------------------------------------------------------------------------- #
 def main():
     ap = argparse.ArgumentParser(description="Check the model against real results")
-    ap.add_argument("what", choices=["games", "features", "projections", "tune"])
+    ap.add_argument("what", choices=["games", "market", "features", "projections", "tune"])
     ap.add_argument("--seasons", type=int, nargs="+", default=list(TEST))
     ap.add_argument("--sims", type=int, default=1000, help="simulations per game")
     args = ap.parse_args()
     if args.what == "tune":
         for group, params in tune().items():
             print(f'    "{group}": {params},')
+        fit_pitch_weights().round(4).to_csv(proj.PITCH_WEIGHTS_FILE)
+        print(f"Pitch quality weights written to {proj.PITCH_WEIGHTS_FILE.name}. If the constants above changed, "
+              "copy them into projections.PARAMS and run this again.")
     elif args.what == "projections":
         print(projection_report(args.seasons).round(1).T.to_string(header=False))
+    elif args.what == "market":
+        market_report(args.sims)
     elif args.what == "games":
         games_report(args.seasons, args.sims)
     else:

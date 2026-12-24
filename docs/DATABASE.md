@@ -65,6 +65,8 @@ Players are keyed by `mlb_id`, teams by `team_id`. These are different ids from 
 |---|---|
 | `player_stats` | player, season, `grp` (hitting / pitching) and `as_of` (`final`, or a start-of-month snapshot of the season so far) |
 | `platoon` | batter, season and `vs` (L / R pitchers) |
+| `pitch_quality` | pitcher and season: velocity, whiffs, ground balls... (from Baseball Savant) |
+| `odds` | game: sportsbooks' closing home win chance. Only after running `sportsim.mlb.odds` |
 | `people` | player and season: bats, throws, birth date, position |
 | `games` | game: score, starting pitchers, lineups in batting order |
 | `actives` | player on a team's active roster at `as_of` |
