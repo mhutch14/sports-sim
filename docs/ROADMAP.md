@@ -32,7 +32,8 @@ flowchart LR
 - [x] Batter-vs-pitcher matchup model (e.g. log5 / odds-ratio)
 - [x] Base-running & out logic, innings, extras
 - [x] Lineups and starting pitcher / bullpen usage
-- [ ] Box score output
+- [x] Box score output (`boxscore.py`, `--box`)
+- [ ] Individual relievers in box scores (the engine plays the bullpen as a whole)
 
 - [x] Monte Carlo: run a matchup N times → win probability, score distribution
 - [x] Full schedule → standings and playoff odds (`python -m sportsim.mlb.season`)
