@@ -30,7 +30,7 @@ from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 import pandas as pd
 
-from sportsim.mlb import db, defense, fatigue, projections as proj, weather
+from sportsim.mlb import db, defense, fatigue, playing_time, projections as proj, weather
 from sportsim.mlb.ratings import BATTER_K, OUTCOMES, batting_outcomes
 from sportsim.mlb.sim import engine, setup
 
@@ -197,6 +197,38 @@ def fit_level(seasons=(2023, 2024)) -> np.ndarray:
         n = batting_outcomes(db.query("SELECT * FROM team_games WHERE season = ?", (s,)))
         real.append((n[OUTCOMES].sum() / n["pa"].sum()).to_numpy(float))
     return (np.mean(real, axis=0) / predicted)[:-1]
+
+
+USE_RIDGE = 0.3                      # keeps the weights small
+USE_DATES = ("04-01", "05-01", "06-01", "07-01", "08-01", "09-01")
+
+
+def playing_time_data(group: str, season: int, date: str, db_path=None) -> tuple:
+    """(features, real share of the team's remaining starts as a part of full time, games left / 162, share left for fill-ins)"""
+    who = playing_time.candidates(group, season, date, db_path)
+    s = setup.Season(season, db_path=db_path)
+    x = playing_time.features(group, who, s.rates(group, who["mlb_id"].tolist(), s.as_of(date)), season, date, db_path)
+    s = playing_time.starts(db_path)
+    s = s[(s["season"] == season) & (s["grp"] == group) & (s["date"] >= date)]
+    left = s.groupby("team_id")["game_pk"].nunique()
+    n = who["team_id"].map(left).to_numpy(float)
+    started = pd.MultiIndex.from_frame(who[["team_id", "mlb_id"]]).map(s.groupby(["team_id", "mlb_id"]).size()).to_series().fillna(0).to_numpy(float)
+    return x, np.minimum(started / n / playing_time.FULL_TIME[group], 1), n / playing_time.SEASON_GAMES, 1 - started.sum() / len(s)
+
+
+def fit_playing_time(seasons=(2023, 2024), db_path=None) -> pd.DataFrame:
+    """playing_time.weights: ridge logistic regression, each player counting by the games left."""
+    out = {}
+    for g in playing_time.SPOTS:
+        X, y, n, fill = zip(*(playing_time_data(g, s, f"{s}-{d}", db_path) for s in seasons for d in USE_DATES))
+        left = np.array([v.mean() for v in n])
+        X, y, n = map(np.concatenate, (X, y, n))
+        b, keep = np.zeros(X.shape[1]), np.r_[0, np.full(X.shape[1] - 1, USE_RIDGE)]
+        for _ in range(30):
+            q = 1 / (1 + np.exp(-X @ b))
+            b += np.linalg.solve((X * (n * q * (1 - q))[:, None]).T @ X + np.diag(keep + 1e-9), X.T @ (n * (y - q)) - keep * b)
+        out[g] = [*b, (left * left * fill).sum() / (left ** 3).sum()]        # fill-ins' share grows with the time left
+    return pd.DataFrame(out, index=[*playing_time.FEATURES, "fill_in"]).T.rename_axis("grp")
 
 
 def fit_defense(seasons=TRAIN, db_path=None) -> dict:
@@ -519,6 +551,8 @@ def main():
               "copy them into projections.PARAMS and run this again.")
         pd.concat([fit_form(g).round(4).assign(grp=g) for g in ("hitting", "pitching")]).to_csv(proj.FORM_WEIGHTS_FILE)
         proj.form_weights.cache_clear()
+        fit_playing_time().round(3).to_csv(playing_time.WEIGHTS_FILE)
+        playing_time.weights.cache_clear()
         print(f"weather.EFFECTS:\n{fit_weather()[0].round(3).to_string()}")
         print(f"setup.LEVEL (after copying the rest and running this again): {fit_level().round(3).tolist()}")
         print("defense.PARAMS:")

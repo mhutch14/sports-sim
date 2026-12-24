@@ -51,6 +51,7 @@ src/sportsim/
     ├── defense.py       fielding and base-running → runs per game for a lineup
     ├── fatigue.py       last three days' pitches → which relievers are available
     ├── weather.py       temperature and wind → multiplier per outcome
+    ├── playing_time.py  40-man rosters, injuries, past use → who plays the rest of the season
     ├── season.py        rest of the schedule → standings and playoff odds
     ├── backtest.py      judge probabilities against real games (see BACKTEST.md)
     ├── odds.py          sportsbooks' closing odds, matched to games
