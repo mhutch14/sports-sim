@@ -70,6 +70,9 @@ Players are keyed by `mlb_id`, teams by `team_id`. These are different ids from 
 | `people` | player and season: bats, throws, birth date, position |
 | `games` | game: score, starting pitchers, lineups in batting order |
 | `actives` | player on a team's active roster at `as_of` |
+| `fielding` | player and season: runs saved (glove, framing, catching) and outs at each position (from Baseball Savant) |
+| `running` | player and season: base-running runs (from Baseball Savant) |
+| `workloads` | pitcher and day: pitches and batters faced, latest four seasons |
 
 Always filter `player_stats` on `as_of`, or players are counted several times.
 

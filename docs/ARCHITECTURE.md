@@ -42,12 +42,14 @@ src/sportsim/
     ├── scrapers/
     │   ├── bref.py      fetch + parse + save CSVs
     │   ├── mlbstats.py  MLB Stats API: stats, games, lineups, rosters
-    │   └── savant.py    Baseball Savant: pitch quality
+    │   └── savant.py    Baseball Savant: pitch quality, fielding, base-running
     ├── db.py            CSVs → SQLite, season totals, query helper
     ├── parks.py         home/road splits → park factors; neutralize ratings, apply a park
     ├── ratings.py       season totals → per-PA outcome rates (league_rates, *_ratings tables)
     ├── projections.py   3 past seasons + this one so far → expected rates per player
     ├── matchup.py       batter × pitcher × handedness → chances for one plate appearance
+    ├── defense.py       fielding and base-running → runs per game for a lineup
+    ├── fatigue.py       last three days' pitches → which relievers are available
     ├── backtest.py      judge probabilities against real games (see BACKTEST.md)
     ├── odds.py          sportsbooks' closing odds, matched to games
     ├── crosscheck.py    Stats API vs Baseball-Reference totals

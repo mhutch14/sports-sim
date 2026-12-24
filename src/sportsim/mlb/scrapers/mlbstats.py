@@ -8,9 +8,12 @@ For each season it saves these CSVs in data/mlb/<season>/ (then run `db build`):
                                 (as_of = "final") and up to the start of each month
     platoon_<season>.csv        batters' counts vs left- and right-handed pitchers
     pitch_quality_<season>.csv  pitchers' velocity, whiffs, ground balls... (from Baseball Savant)
+    fielding_<season>.csv       runs saved and outs played per position (from Baseball Savant)
+    running_<season>.csv        base-running runs (from Baseball Savant)
     people_<season>.csv         bats / throws / birth date
     games_<season>.csv          every game: score, starting pitchers, starting lineups
     actives_<season>.csv        active rosters at the start of each month
+    workloads_<season>.csv      who pitched on each day, and how many pitches
 
 The month-by-month snapshots are what make an honest backtest possible: a June game can be
 predicted using only what was known on June 1.
@@ -20,8 +23,8 @@ Usage (from the repo root):
     python -m sportsim.mlb.scrapers.mlbstats --season 2026 --years 9    # everything the backtest needs
     python -m sportsim.mlb.scrapers.mlbstats --refresh           # re-download (e.g. mid-season)
 
-About 25 requests per season, plus 180 for rosters (~2 minutes), which are only fetched for
-the latest four seasons. Files that already exist are skipped unless you pass --refresh.
+About 25 requests per season, plus 180 for rosters and 185 for daily workloads (~5 minutes),
+which are only fetched for the latest four seasons. Files that already exist are skipped unless you pass --refresh.
 """
 
 import argparse
@@ -31,7 +34,7 @@ from pathlib import Path
 import pandas as pd
 import requests
 
-from sportsim.mlb.scrapers.savant import scrape_pitch_quality
+from sportsim.mlb.scrapers.savant import scrape_fielding, scrape_pitch_quality, scrape_running
 
 BASE = "https://statsapi.mlb.com/api/v1"
 DELAY_SECONDS = 0.5
@@ -203,8 +206,31 @@ def scrape_actives(season: int) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def parse_workloads(payload: dict, day: str) -> pd.DataFrame:
+    """One row per pitcher who pitched that day (doubleheaders combined)."""
+    rows = []
+    for block in payload["stats"]:
+        if block.get("totalSplits", 0) > len(block["splits"]):
+            raise ValueError(f"Stats API cut the list off at {len(block['splits'])} rows - raise `limit`")
+        rows += [{"date": day, "team_id": s["team"]["id"], "mlb_id": s["player"]["id"], "gs": s["stat"]["gamesStarted"],
+                  "pitches": s["stat"]["numberOfPitches"], "bf": s["stat"]["battersFaced"]} for s in block["splits"]]
+    return pd.DataFrame(rows)
+
+
+def scrape_workloads(season: int) -> pd.DataFrame:
+    schedule = get("schedule", sportId=1, gameType="R", startDate=f"{season}-03-01", endDate=f"{season}-10-15",
+                   fields="dates,date")
+    today = pd.Timestamp.now().strftime("%Y-%m-%d")
+    days = [parse_workloads(get("stats", stats="byDateRange", group="pitching", startDate=d["date"], endDate=d["date"],
+                                season=season, sportId=1, gameType="R", playerPool="ALL", limit=5000), d["date"])
+            for d in schedule["dates"] if d["date"] < today]
+    return pd.concat(days, ignore_index=True)
+
+
 SCRAPES = {"park_splits": scrape_parks, "player_stats": scrape_players, "platoon": scrape_platoon,
-           "pitch_quality": scrape_pitch_quality, "people": scrape_people, "games": scrape_games, "actives": scrape_actives}
+           "pitch_quality": scrape_pitch_quality, "fielding": scrape_fielding, "running": scrape_running,
+           "people": scrape_people, "games": scrape_games, "actives": scrape_actives, "workloads": scrape_workloads}
+ROSTER_FILES = ("actives", "workloads")     # many requests, so only for recent seasons
 
 
 def scrape_season(season: int, csv_root: Path = None, refresh: bool = False, rosters: bool = True) -> list:
@@ -213,7 +239,7 @@ def scrape_season(season: int, csv_root: Path = None, refresh: bool = False, ros
     done = []
     for name, scrape in SCRAPES.items():
         path = folder / f"{name}_{season}.csv"
-        if (path.exists() and not refresh) or (name == "actives" and not rosters):
+        if (path.exists() and not refresh) or (name in ROSTER_FILES and not rosters):
             continue
         scrape(season).to_csv(path, index=False)
         done.append(name)

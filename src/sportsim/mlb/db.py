@@ -54,9 +54,12 @@ CSV_TABLES = {
     "player_stats": "player_stats",
     "platoon": "platoon",
     "pitch_quality": "pitch_quality",
+    "fielding": "fielding",
+    "running": "running",
     "people": "people",
     "games": "games",
     "actives": "actives",
+    "workloads": "workloads",
 }
 
 # Baseball-Reference header → database column, for names that don't clean up nicely

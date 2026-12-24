@@ -3,6 +3,7 @@
 Newest first. Add a line here whenever you finish something worth remembering.
 
 ## 2026-12-24
+- Added fielding (including catcher framing), base-running and tired bullpens to the sim (`defense.py`, `fatigue.py`), from Baseball Savant and daily pitch counts. Small gain on unseen 2025-26 games: +0.8 log loss x1000 for the sim (-0.1 to +1.8). See docs/BACKTEST.md. To get the new data, rerun the `mlbstats` download and `db build`.
 - Pitcher projections now use pitch quality (velocity, whiffs, ground balls...) from Baseball Savant. Error on 2025-2026 is 1.3 and 2.6 wOBA points lower; no measurable change in game predictions.
 - Added a comparison with sportsbooks' closing odds (`sportsim.mlb.odds`, `backtest market`). On 1,614 games of 2026 the books lead sim + Elo narrowly (log loss 0.6794 vs 0.6809). The odds file must be downloaded by hand, see docs/BACKTEST.md.
 - Added the game simulator (`python -m sportsim.mlb.sim NYY BOS`): multi-year projections with aging, batter-vs-pitcher matchups with handedness, real lineups, starters and active bullpens, and an engine whose base-running was measured from 900 real games.

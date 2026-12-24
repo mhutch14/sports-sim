@@ -6,12 +6,13 @@ Each plate appearance:
  2. Roll what happens on the bases from transitions.csv: how often each outcome led to each
     new situation in 900 real 2024 games (67,671 plate appearances). Double plays, steals,
     errors, wild pitches and sacrifice flies are all in there, so they need no extra rules.
+    Good base-running teams get the better of these results a little more often.
 
 Rules covered: 9 innings, no bottom of the 9th if the home team leads, walk-offs, and a
 runner on second in extra innings. Pitching: the starter goes until his batter limit, then
 the bullpen; its best arms pitch late in close games.
 
-Not modelled: pinch hitters, pitcher fatigue, individual speed or fielding.
+Not modelled: pinch hitters, or which runner is on base (running is a team-wide edge).
 """
 
 from functools import lru_cache
@@ -26,15 +27,35 @@ SLOTS = 4096                         # resolution of the transition lookup
 STARTER, PEN_BEST, PEN_REST = 0, 1, 2
 STARTER_BF_SD = 4.6                  # spread in batters faced by starters, same 900 games
 MAX_PA = 400                         # safety stop
+RUNS_PER_TILT = 1.25                 # runs per game a team gains per unit of running tilt (see simulate)
+MAX_TILT = 0.5                       # beyond this, rare events get blown up; real lineups stay well inside
+
+
+def situation_values(t: pd.DataFrame) -> np.ndarray:
+    """[bases, outs]: runs an average team goes on to score in the inning. [any, 3] = 0."""
+    n = t.groupby(["bases", "outs"])["n"].transform("sum")
+    p = t["n"] / n
+    move, runs = np.zeros((32, 32)), np.zeros(32)
+    a, b = t["bases"] * 4 + t["outs"], t["bases_after"] * 4 + t["outs_after"]
+    np.add.at(move, (a, b), p)
+    np.add.at(runs, a, p * t["runs"])
+    move[:, 3::4] = 0                                                  # three outs: the inning is over
+    return np.linalg.solve(np.eye(32) - move, runs).reshape(8, 4)
 
 
 @lru_cache(maxsize=1)
 def transitions() -> np.ndarray:
-    """Lookup [outcome, bases, outs, slot] → (bases after, outs after, runs). Bases: 1 + 2 + 4 for 1st, 2nd, 3rd."""
+    """
+    Lookup [outcome, bases, outs, slot] → (bases after, outs after, runs). Bases: 1 + 2 + 4 for
+    1st, 2nd, 3rd. Slots run from the worst result for the batting team to the best.
+    """
     t = pd.read_csv(Path(__file__).with_name("transitions.csv"))
+    value = situation_values(t)
     # Runners move the same way on a walk and a hit batter, so pool them
     t["kind"] = t["outcome"].replace("hbp", "bb")
     t = t.groupby(["kind", "bases", "outs", "bases_after", "outs_after", "runs"], as_index=False)["n"].sum()
+    t["value"] = t["runs"] + value[t["bases_after"], t["outs_after"]]
+    t = t.sort_values("value", kind="stable")
     table = np.zeros((len(OUTCOMES), 8, 3, SLOTS, 3), dtype=np.int8)
     for i, outcome in enumerate(OUTCOMES):
         for bases in range(8):
@@ -49,11 +70,12 @@ def transitions() -> np.ndarray:
     return table
 
 
-def simulate(chances: np.ndarray, starter_bf: np.ndarray, sims: int = 1000, seed: int = 0) -> np.ndarray:
+def simulate(chances: np.ndarray, starter_bf: np.ndarray, sims: int = 1000, seed: int = 0, running: np.ndarray = None) -> np.ndarray:
     """
     chances:    [game, batting side, pitcher role, lineup spot, outcome]; side 0 = away, 1 = home.
                 Roles: STARTER, PEN_BEST, PEN_REST of the OTHER team.
     starter_bf: [game, side] expected batters faced by the starter that side is batting against.
+    running:    [game, side] runs per game gained (or lost) on the bases by that batting side.
     Returns final scores [game, sim, (away, home)].
     """
     rng = np.random.default_rng(seed)
@@ -64,6 +86,7 @@ def simulate(chances: np.ndarray, starter_bf: np.ndarray, sims: int = 1000, seed
 
     game = np.repeat(np.arange(games), sims)
     limit = np.maximum(3, rng.normal(starter_bf[game], STARTER_BF_SD)).astype(np.float32)
+    tilt = None if running is None else np.clip(np.asarray(running) / RUNS_PER_TILT, -MAX_TILT, MAX_TILT).astype(np.float32)
     score = np.zeros((n, 2), dtype=np.int16)
     spot = np.zeros((n, 2), dtype=np.int8)
     faced = np.zeros((n, 2), dtype=np.int16)
@@ -82,6 +105,8 @@ def simulate(chances: np.ndarray, starter_bf: np.ndarray, sims: int = 1000, seed
         role = np.where(faced[live, s] < limit[live, s], STARTER, np.where(close, PEN_BEST, PEN_REST))
         u = rng.random((2, len(live)), dtype=np.float32)
         outcome = (u[0][:, None] > cum[g, s, role, spot[live, s]]).sum(axis=1)
+        if tilt is not None:                                       # nudge the roll toward better (or worse) results
+            u[1] += tilt[g, s] * u[1] * (1 - u[1])
         after = table[outcome, bases[live], outs[live], (u[1] * SLOTS).astype(np.int32) % SLOTS]
 
         score[live, s] += after[:, 2]
