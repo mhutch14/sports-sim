@@ -25,6 +25,8 @@
 
 **Why the data isn't in git:** Sports Reference licenses much of its data from third parties and limits redistribution, and this repo is public. Each machine scrapes its own copy into the git-ignored `data/` folder.
 
-## MLB Stats API (planned)
+## MLB Stats API (in use for park factors)
+
+`src/sportsim/mlb/scrapers/mlbstats.py` downloads each team's home/road totals (hitting and pitching) and home venue, 3 requests per season. List endpoints return only 50 rows unless you pass `limit`. Still planned: rosters, depth charts, schedules.
 
 Official, free JSON at `https://statsapi.mlb.com/api/v1/`. Best source for current rosters, depth charts, transactions and schedules. No scraping needed.

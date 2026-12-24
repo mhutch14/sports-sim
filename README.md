@@ -8,7 +8,8 @@ A game simulator for different sports, driven by real player and team data. **ML
 |---|---|
 | MLB data: Baseball-Reference scraper | ✅ Working (team + player season stats, 40-man rosters) |
 | MLB database: SQLite (`data/sportsim.db`) | ✅ Working (season totals, handedness) |
-| MLB ratings: per-PA outcome rates | ✅ Working (regressed to league average) |
+| MLB ratings: per-PA outcome rates | ✅ Working (regressed to league average, park-neutral) |
+| MLB park factors | ✅ Working (per outcome, up to 3 seasons) |
 | MLB data: MLB Stats API (live rosters) | ⏳ Planned |
 | MLB sim engine (plate appearance → game) | ⏳ Planned |
 | Season / series simulation | ⏳ Planned |
@@ -46,6 +47,7 @@ pip install -e ".[dev]"
 ```bash
 python -m sportsim.mlb.scrapers.bref              # 2026 season, ~2 minutes
 python -m sportsim.mlb.scrapers.bref --rosters    # + 40-man rosters
+python -m sportsim.mlb.scrapers.mlbstats          # home/road splits for park factors, 3 seasons
 ```
 
 Then load them into the database (this also builds the player ratings):
@@ -73,6 +75,7 @@ sports-sim/
 │   └── mlb/
 │       ├── scrapers/      # data collection (bref.py)
 │       ├── db.py          # CSV → SQLite loader + query helper
+│       ├── parks.py       # home/road splits → park factors
 │       ├── ratings.py     # season totals → per-PA outcome rates
 │       └── sim/           # simulation engine (coming)
 ├── tests/                 # pytest tests (offline, no network)

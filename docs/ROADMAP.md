@@ -5,7 +5,7 @@ flowchart LR
     P1[1 - Scrape data] --> P2[2 - SQLite database] --> P3[3 - Key stats / ratings] --> P4[4 - Sim engine] --> P5["5 - main.py to run sims"]
     style P1 fill:#9f9,stroke:#333
     style P2 fill:#9f9,stroke:#333
-    style P3 fill:#ff9,stroke:#333
+    style P3 fill:#9f9,stroke:#333
 ```
 
 ## Phase 1: Data ✅
@@ -22,10 +22,11 @@ flowchart LR
 - [x] Season totals with traded players combined (`batting_totals`, `pitching_totals`)
 - [x] Handedness (bats / throws) from Baseball-Reference name markers
 
-## Phase 3: Which stats matter (ratings) 🚧
+## Phase 3: Which stats matter (ratings) ✅
 - [x] Turn season stats into per-plate-appearance outcome rates (K, BB, HBP, 1B, 2B, 3B, HR, out) (`ratings.py`)
 - [x] Regress small samples toward league average (per-outcome stabilization points)
-- [ ] Park factors
+- [x] Park factors per outcome, divided out of ratings (`parks.py`)
+- [ ] Park factors by batter handedness
 
 ## Phase 4: Simulation engine
 - [ ] Batter-vs-pitcher matchup model (e.g. log5 / odds-ratio)

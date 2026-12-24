@@ -29,6 +29,9 @@ time (doubles and triples: ~1,600 PA). The numbers below are approximate stabili
 points from published reliability research (Russell Carleton) and are meant to be tuned.
 A 650-PA regular keeps most of his own numbers; a 20-PA call-up is mostly league average.
 
+Park effects are divided out first (see parks.py), so ratings describe the player in an
+average park. `park_adjusted` is 0 if no park factors were available for the season.
+
 Pitchers: Baseball-Reference's standard pitching table has hits and home runs allowed but
 not doubles or triples. So a pitcher's non-HR hits are rated as one group, then split into
 singles / doubles / triples using the league's mix for that season.
@@ -49,7 +52,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from sportsim.mlb import db
+from sportsim.mlb import db, parks
 
 OUTCOMES = ["so", "bb", "hbp", "1b", "2b", "3b", "hr", "out"]
 RATE_COLS = [f"p_{o}" for o in OUTCOMES]
@@ -128,16 +131,29 @@ def _finish(rates: pd.DataFrame) -> pd.DataFrame:
     return rates.rename(columns=dict(zip(OUTCOMES, RATE_COLS)))
 
 
-def batter_rates(bt: pd.DataFrame, league: dict, k: dict = None) -> pd.DataFrame:
+def _exposures(totals: pd.DataFrame, exposure: pd.DataFrame, league: dict) -> pd.DataFrame:
+    """Line the per-player park exposures up with `totals`; players without one get 1.0."""
+    e = exposure.reindex(totals["player_id"]).fillna(1.0).set_axis(totals.index)
+    hits = ("1b", "2b", "3b")
+    total = sum(league[o] for o in hits)
+    e["pf_hit"] = sum(e[f"pf_{o}"] * league[o] for o in hits) / total if total else 1.0
+    return e
+
+
+def batter_rates(bt: pd.DataFrame, league: dict, k: dict = None, exposure: pd.DataFrame = None) -> pd.DataFrame:
     k = {**BATTER_K, **(k or {})}
     c = batting_outcomes(bt)
+    if exposure is not None:
+        c = parks.neutralize(c, _exposures(bt, exposure, league), "pa")
     rates = pd.DataFrame({o: _regress(c[o], c["pa"], league[o], k[o]) for o in OUTCOMES[:-1]}, index=bt.index)
     return _finish(rates)
 
 
-def pitcher_rates(pt: pd.DataFrame, league: dict, k: dict = None) -> pd.DataFrame:
+def pitcher_rates(pt: pd.DataFrame, league: dict, k: dict = None, exposure: pd.DataFrame = None) -> pd.DataFrame:
     k = {**PITCHER_K, **(k or {})}
     c = pitching_outcomes(pt)
+    if exposure is not None:
+        c = parks.neutralize(c, _exposures(pt, exposure, league), "bf")
     lg_hit = league["1b"] + league["2b"] + league["3b"]
     rates = pd.DataFrame({
         "so": _regress(c["so"], c["bf"], league["so"], k["so"]),
@@ -158,8 +174,12 @@ def _keep(df: pd.DataFrame, cols: list) -> pd.DataFrame:
     return df[[c for c in cols if c in df.columns]].reset_index(drop=True)
 
 
-def ratings_for_season(bt: pd.DataFrame, pt: pd.DataFrame) -> dict:
-    """{table name: DataFrame} for one season's batting_totals and pitching_totals."""
+def ratings_for_season(bt: pd.DataFrame, pt: pd.DataFrame,
+                       bat_exposure: pd.DataFrame = None, pit_exposure: pd.DataFrame = None) -> dict:
+    """
+    {table name: DataFrame} for one season's batting_totals and pitching_totals.
+    The exposures come from parks.exposure(); without them ratings are not park-adjusted.
+    """
     league = league_rates(bt)
     season = int(bt["season"].iloc[0])
 
@@ -168,14 +188,32 @@ def ratings_for_season(bt: pd.DataFrame, pt: pd.DataFrame) -> dict:
 
     bat = _keep(bt, ["season", "player_id", "name", "teams", "bats"])
     bat["pa"] = batting_outcomes(bt)["pa"].astype(int).values
-    bat = pd.concat([bat, batter_rates(bt, league).reset_index(drop=True)], axis=1)
+    bat["park_adjusted"] = int(bat_exposure is not None)
+    bat = pd.concat([bat, batter_rates(bt, league, exposure=bat_exposure).reset_index(drop=True)], axis=1)
 
     tables = {"league_rates": lg, "batting_ratings": bat}
     if pt is not None and not pt.empty:
         pit = _keep(pt, ["season", "player_id", "name", "teams", "throws"])
         pit["bf"] = pitching_outcomes(pt)["bf"].astype(int).values
-        tables["pitching_ratings"] = pd.concat([pit, pitcher_rates(pt, league).reset_index(drop=True)], axis=1)
+        pit["park_adjusted"] = int(pit_exposure is not None)
+        tables["pitching_ratings"] = pd.concat([pit, pitcher_rates(pt, league, exposure=pit_exposure).reset_index(drop=True)], axis=1)
     return tables
+
+
+def _season_exposure(table: str, n_col: str, season: int, factors: pd.DataFrame, db_path: Path = None):
+    """Park exposure per player from the per-team rows, or None if it can't be worked out."""
+    if factors.empty or not db.has_table(table, db_path):
+        return None
+    rows = db.query(f"SELECT * FROM {table} WHERE season = ?", (season,), db_path=db_path)
+    if rows.empty:
+        return None
+    if n_col not in rows.columns:            # no batters-faced column: weight stints by innings
+        rows[n_col] = rows["ip"].apply(db.ip_to_outs)
+    unknown = set(rows["team"]) - set(factors["team"])
+    if unknown:
+        raise ValueError(f"No park factor for team(s) {sorted(unknown)} in {season}. "
+                         f"Check TO_BREF in scrapers/mlbstats.py")
+    return parks.exposure(rows, factors, n_col)
 
 
 def build_season(season: int, db_path: Path = None) -> dict:
@@ -188,7 +226,10 @@ def build_season(season: int, db_path: Path = None) -> dict:
     except Exception:
         pt = pd.DataFrame()
 
-    tables = ratings_for_season(bt, pt)
+    factors = parks.load_factors(season, db_path)
+    tables = ratings_for_season(bt, pt,
+                                _season_exposure("batting", "pa", season, factors, db_path),
+                                _season_exposure("pitching", "bf", season, factors, db_path))
     with db.connect(db_path) as con:
         counts = {name: db.write_season(con, name, df, season) for name, df in tables.items()}
         db.create_indexes(con)
