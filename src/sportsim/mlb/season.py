@@ -5,9 +5,10 @@ Season simulation: play out the rest of the schedule many times → projected st
     python -m sportsim.mlb.season --date 2026-07-01        # as things stood that morning
     python -m sportsim.mlb.season --check 2025 2026        # projections against what happened
 
- 1. Strength. Each team's regular lineup and five starters (from its active roster on the
-    date) play every other team home and away in the game engine. That gives one number per
-    team, averaged with Elo the same way as for single games (backtest.blend).
+ 1. Strength. Every team plays every other, home and away, in the game engine. Lineups and
+    starters are drawn for each game by how much each player should still play
+    (playing_time.py), so injuries, returns and backups count. That gives one number per team,
+    averaged with Elo the same way as for single games (backtest.blend).
  2. Schedule. Games already played count as they ended; each remaining one is a weighted
     coin flip. In every simulated season each team's true strength is also moved at random
     (STRENGTH_SD), for injuries, trades and plain misjudgement. Without that the ranges
@@ -25,7 +26,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from sportsim.mlb import backtest, db
+from sportsim.mlb import backtest, db, playing_time
 from sportsim.mlb.sim import engine, setup
 
 DIVISIONS = {                        # MLB team ids
@@ -36,40 +37,38 @@ INDEX = {t: n for n, t in enumerate(TEAMS)}
 
 STRENGTH_SD = 0.16                   # log-odds; best fit to 2023-2024 win totals
 FEATURES = tuple(f for f in setup.FEATURES if f not in ("tired_bullpen", "weather", "real_positions"))   # unknown weeks ahead
-ROTATION = 5
-LAST_YEAR = 0.3                      # last season's playing time counts this much when picking regulars
+ROUNDS = 3                           # draws of lineups and starters per pair of teams and park
 
 
 # ---- 1. strength ------------------------------------------------------------- #
-def regulars(season: setup.Season, date: str) -> dict:
-    """{team: (nine hitters, starters)}: the most-used players on the active roster."""
-    a = season.actives
-    days = sorted(a["as_of"].unique())
-    a = a[a["as_of"] == max([d for d in days if d <= date], default=days[0])]
-    use = db.query("SELECT season, mlb_id, grp, as_of, pa, gs FROM player_stats WHERE (season = ? AND as_of = ?) OR (season = ? AND as_of = 'final')",
-                   (season.season, season.as_of(date) or "", season.season - 1), db_path=season.db_path)
-    use["w"] = np.where(use["season"] == season.season, 1.0, LAST_YEAR)
-    bats = use[use["grp"] == "hitting"].assign(v=lambda d: d["pa"] * d["w"]).groupby("mlb_id")["v"].sum()
-    starts = use[use["grp"] == "pitching"].assign(v=lambda d: d["gs"] * d["w"]).groupby("mlb_id")["v"].sum()
-    out = {}
-    for team, d in a.groupby("team_id"):
-        hitters = sorted(d.loc[d["pos"] != "P", "mlb_id"], key=lambda i: -bats.get(i, 0))[:9]
-        arms = sorted(d.loc[d["pos"].isin(["P", "TWP"]), "mlb_id"], key=lambda i: -starts.get(i, 0))[:ROTATION]
-        out[team] = hitters, arms
-    return out
+def matchups(s: setup.Season, date: str, seed: int = 0) -> pd.DataFrame:
+    """Every team against every other, home and away, ROUNDS times, with lineups and starters drawn by playing time."""
+    rng = np.random.default_rng(seed)
+    n = 58 * ROUNDS                                            # games per team
+    shares = {g: playing_time.shares(g, s.season, date, lambda group, who: s.rates(group, who, s.as_of(date)), s.db_path)
+              for g in playing_time.SPOTS}
+    squads = []
+    for t in TEAMS:
+        bats, arms = shares["hitting"][t], shares["pitching"][t]
+        most = dict(zip(bats["mlb_id"], bats["share"]))
+        lineups = [sorted(x, key=lambda i: -most.get(i, 0)) for x in playing_time.draw(bats, 9, n, rng)]       # regulars bat first
+        squads.append(iter(list(zip(lineups, playing_time.draw(arms, 1, n, rng)[:, 0]))))
+    venue = db.query("SELECT team_id, venue_id FROM park_splits WHERE season = ?", (s.season,), db_path=s.db_path
+                     ).drop_duplicates("team_id").set_index("team_id")["venue_id"]
+    rows = []
+    for h, a in [(h, a) for _ in range(ROUNDS) for h in range(30) for a in range(30) if h != a]:
+        row = {"date": date, "venue_id": venue[TEAMS[h]], "h": h, "a": a}
+        for side, t in (("home", h), ("away", a)):
+            lineup, sp = next(squads[t])
+            row |= {f"{side}_id": TEAMS[t], f"{side}_lineup": " ".join(map(str, lineup)), f"{side}_sp": sp}
+        rows.append(row)
+    return pd.DataFrame(rows)
 
 
-def strength(season: int, date: str, sims: int = 1000, db_path: Path = None) -> tuple:
+def strength(season: int, date: str, sims: int = 400, db_path: Path = None) -> tuple:
     """(log-odds strength per team in TEAMS order, home advantage), sim and Elo combined."""
     s = setup.Season(season, FEATURES, db_path)
-    squads = regulars(s, date)
-    venue = db.query("SELECT team_id, venue_id FROM park_splits WHERE season = ?", (season,), db_path=db_path
-                     ).drop_duplicates("team_id").set_index("team_id")["venue_id"]
-    rows = [{"date": date, "venue_id": venue[TEAMS[h]], "h": h, "a": a, "home_id": TEAMS[h], "away_id": TEAMS[a],
-             "home_lineup": " ".join(map(str, squads[TEAMS[h]][0])), "away_lineup": " ".join(map(str, squads[TEAMS[a]][0])),
-             "home_sp": squads[TEAMS[h]][1][a % ROTATION], "away_sp": squads[TEAMS[a]][1][h % ROTATION]}
-            for h in range(30) for a in range(30) if h != a]
-    games = pd.DataFrame(rows)
+    games = matchups(s, date)
     x = s.prepare(games)
     score = np.concatenate([engine.simulate(**{k: v[i:i + 250] for k, v in x.items()}, sims=sims, seed=i) for i in range(0, len(games), 250)])
     p = ((score[..., 1] > score[..., 0]).sum(axis=1) + .5) / (sims + 1)
@@ -219,7 +218,7 @@ def main():
     ap.add_argument("--sims", type=int, default=10000)
     ap.add_argument("--check", type=int, nargs="+", metavar="SEASON", help="compare projections with real results")
     args = ap.parse_args()
-    if not db.has_table("games") or not db.has_table("actives"):
+    if not db.has_table("games") or not db.has_table("forty_man"):
         sys.exit("No games loaded. Run: python -m sportsim.mlb.scrapers.mlbstats, then python -m sportsim.mlb.db build")
     if args.check:
         print("Typical error in final wins (ours, Elo alone, record so far), and how good the ranges are:\n")

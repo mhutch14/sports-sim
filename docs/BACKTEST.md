@@ -15,7 +15,7 @@ python -m sportsim.mlb.season --check 2025 2026       # projected standings
 ## Ground rules
 - **No peeking.** A game is predicted from past seasons plus the latest start-of-month snapshot. Park factors, handedness and home-field effects come from earlier seasons.
 - **Lineups and starters are the real ones.** They are announced a few hours before a game, so results describe predictions made at that point, not days ahead.
-- **Tune on old seasons, test on new ones.** Projection constants were fitted on 2021-2024, and the Elo blend on 2023-2024. 2025 and 2026 have been scored five times: for the first version, and after adding pitch quality, then fielding, running and tired bullpens, then weather, then form. If you change the model, compare on 2023-2024 first. Every time you tune against 2025-2026, they become less of a test.
+- **Tune on old seasons, test on new ones.** Projection constants were fitted on 2021-2024, and the Elo blend on 2023-2024. 2025 and 2026 have been scored five times: for the first version, and after adding pitch quality, then fielding, running and tired bullpens, then weather, then form. Playing time was scored on them once too, for standings only. If you change the model, compare on 2023-2024 first. Every time you tune against 2025-2026, they become less of a test.
 
 ## Results on 2025-2026 (4,859 games)
 
@@ -114,11 +114,25 @@ Typical error (RMSE) in a team's final wins, and how the ranges held up:
 
 | 2025-26, unseen | sim + Elo | Elo alone | record so far | real wins inside the 80% range |
 |---|---|---|---|---|
-| April 1 | **8.4** | 8.4 | 10.7 | 83% |
-| June 1 | 6.4 | **6.2** | 6.6 | 83% |
-| August 1 | **3.3** | 3.4 | 3.8 | 93% |
+| April 1 | **8.3** | 8.4 | 10.7 | 83% |
+| June 1 | 6.3 | **6.2** | 6.6 | 83% |
+| August 1 | **3.3** | 3.4 | 3.8 | 92% |
 
-Clearly better than going by the record so far, about equal to Elo. "Record so far" is each team's pace pulled toward .500. The uncertainty in team strength was set on 2023-24, where sim + Elo was ahead of Elo on all three dates (9.9 vs 10.3, 6.4 vs 6.5, 4.1 vs 4.2). That is 60 team-seasons per date, so small gaps mean little. Title odds are untested: there are too few champions to check them against.
+Clearly better than going by the record so far, about equal to Elo. "Record so far" is each team's pace pulled toward .500. The uncertainty in team strength was set on 2023-24, where sim + Elo was ahead of Elo on all three dates (9.7 vs 10.3, 6.2 vs 6.5, 4.1 vs 4.2). That is 60 team-seasons per date, so small gaps mean little. Title odds are untested: there are too few champions to check them against.
+
+### Playing time and depth
+
+The season sim used to play each team's nine most-used hitters and five main starters all year. Now `playing_time.py` predicts everyone's share of the remaining starts from recent use, past seasons, injured-list status and quality, and draws lineups and starters from that. Typical error in final wins:
+
+| | 2023-24, fixed regulars | 2023-24, playing time | perfect knowledge | 2025-26, fixed regulars | **2025-26, playing time (unseen)** |
+|---|---|---|---|---|---|
+| April 1 | 9.87 | 9.68 | 9.19 | 8.38 | **8.28** |
+| June 1 | 6.33 | 6.21 | 6.06 | 6.42 | **6.25** |
+| August 1 | 4.08 | 4.12 | 3.93 | 3.32 | 3.35 |
+
+2023 and 2024 were each predicted with weights fitted on the other. "Perfect knowledge" plays the real future lineups and starters, so it is the most this idea could give.
+
+**Better early, no different late, and not proven:** the 95% ranges for the 2025-26 gains all include zero (-0.4 to +0.5, 0.0 to +0.4, -0.2 to +0.1 wins). The pieces underneath are clearer. Hitters' playing time given to the wrong players fell from 30-39% to 20-25% on 2025-26, but starters' only from 32-42% to 33-39%. On 2023-24 the sim without Elo went from 10.6 to 9.6 on April 1.
 
 ## Against sportsbooks
 

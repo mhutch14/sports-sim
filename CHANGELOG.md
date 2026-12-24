@@ -3,6 +3,7 @@
 Newest first. Add a line here whenever you finish something worth remembering.
 
 ## 2026-12-24
+- Projected standings now account for playing time and depth (`playing_time.py`): injuries, returns, backups and spare starters, from 40-man rosters. Typical miss on unseen 2025-26: 8.38 to 8.28 wins from April 1, 6.42 to 6.25 from June 1, no change from August 1. Needs new data: rerun the `mlbstats` download and `db build`, then `sportsim.mlb.odds` if you use it.
 - Projections now use form during the season: expected vs actual results, exit velocity, whiffs and pitch speed so far, from Baseball Savant. Rest-of-season projections improved in 11 of 12 checks (not hitters in 2026); no measurable change in win odds or standings. Hitters' contact quality from past seasons didn't help and was left out. To get the new data, rerun the `mlbstats` download and `db build`, then `sportsim.mlb.odds` if you use it.
 - Added projected standings with playoff and title odds (`python -m sportsim.mlb.season`). Much closer than going by the record so far, about equal to Elo alone.
 - Added weather (`weather.py`, and `--temp` / `--wind` for single games) and corrected the sim's run level: 9.06 runs per game on 2025-26, down from 9.21 (real: 8.93), and totals are predicted better. No gain in win odds.

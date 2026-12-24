@@ -11,6 +11,7 @@ For each season it saves these CSVs in data/mlb/<season>/ (then run `db build`):
     form_<season>.csv           expected results, exit velocity... up to the start of each month (Savant)
     fielding_<season>.csv       runs saved and outs played per position (from Baseball Savant)
     running_<season>.csv        base-running runs (from Baseball Savant)
+    forty_man_<season>.csv      40-man rosters with who is injured, at the start of each month
     people_<season>.csv         bats / throws / birth date
     games_<season>.csv          every game: score, starting pitchers, starting lineups
     actives_<season>.csv        active rosters at the start of each month
@@ -27,8 +28,8 @@ Usage (from the repo root):
     python -m sportsim.mlb.scrapers.mlbstats --season 2026 --years 9    # everything the backtest needs
     python -m sportsim.mlb.scrapers.mlbstats --refresh           # re-download (e.g. mid-season)
 
-About 65 requests per season, plus 180 for rosters, 185 for daily workloads and 15 for
-positions (~5 minutes),
+About 65 requests per season, plus 360 for rosters, 185 for daily workloads and 15 for
+positions (~8 minutes),
 which are only fetched for the latest four seasons. Files that already exist are skipped unless you pass --refresh.
 """
 
@@ -215,6 +216,19 @@ def scrape_actives(season: int) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def parse_forty_man(payload: dict, day: str, team: int) -> pd.DataFrame:
+    """40-man roster with each player's status: A active, D7-D60 injured list, RM in the minors, others on leave."""
+    return pd.DataFrame([{"as_of": day, "team_id": team, "mlb_id": p["person"]["id"], "pos": p["position"]["abbreviation"],
+                          "status": p["status"]["code"]} for p in payload.get("roster", [])])
+
+
+def scrape_forty_man(season: int) -> pd.DataFrame:
+    teams = parse_teams(get("teams", sportId=1, season=season))["team_id"]
+    days = [d for d in [f"{season}-04-01", *snapshot_dates(season)] if pd.Timestamp(d) <= pd.Timestamp.now()]
+    return pd.concat([parse_forty_man(get(f"teams/{t}/roster", rosterType="40Man", date=d), d, t) for d in days for t in teams],
+                     ignore_index=True)
+
+
 def parse_workloads(payload: dict, day: str) -> pd.DataFrame:
     """One row per pitcher who pitched that day (doubleheaders combined)."""
     rows = []
@@ -290,9 +304,9 @@ def scrape_team_games(season: int) -> pd.DataFrame:
 
 SCRAPES = {"park_splits": scrape_parks, "player_stats": scrape_players, "platoon": scrape_platoon,
            "pitch_quality": scrape_pitch_quality, "form": scrape_current_form, "fielding": scrape_fielding, "running": scrape_running,
-           "people": scrape_people, "games": scrape_games, "actives": scrape_actives, "workloads": scrape_workloads,
+           "people": scrape_people, "games": scrape_games, "actives": scrape_actives, "forty_man": scrape_forty_man, "workloads": scrape_workloads,
            "positions": scrape_positions, "weather": scrape_weather, "team_games": scrape_team_games}
-ROSTER_FILES = ("actives", "workloads", "positions")     # many requests, so only for recent seasons
+ROSTER_FILES = ("actives", "forty_man", "workloads", "positions")     # many requests, so only for recent seasons
 
 
 def scrape_season(season: int, csv_root: Path = None, refresh: bool = False, rosters: bool = True) -> list:
