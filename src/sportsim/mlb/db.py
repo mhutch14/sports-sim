@@ -51,6 +51,11 @@ CSV_TABLES = {
     "players_pitching": "pitching",
     "rosters": "rosters",
     "park_splits": "park_splits",
+    "player_stats": "player_stats",
+    "platoon": "platoon",
+    "people": "people",
+    "games": "games",
+    "actives": "actives",
 }
 
 # Baseball-Reference header → database column, for names that don't clean up nicely
@@ -249,7 +254,7 @@ def write_season(con: sqlite3.Connection, table: str, df: pd.DataFrame, season: 
 def create_indexes(con: sqlite3.Connection):
     for (table,) in con.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall():
         cols = {r[1] for r in con.execute(f'PRAGMA table_info("{table}")')}
-        for key in ("player_id", "team", "team_id", "season"):
+        for key in ("player_id", "mlb_id", "team", "team_id", "season"):
             if key in cols:
                 con.execute(f'CREATE INDEX IF NOT EXISTS "ix_{table}_{key}" ON "{table}" ("{key}")')
 

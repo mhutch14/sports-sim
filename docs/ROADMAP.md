@@ -11,9 +11,9 @@ flowchart LR
 ## Phase 1: Data ✅
 - [x] Baseball-Reference scraper: team + player season stats
 - [x] 40-man rosters (`--rosters`)
-- [ ] MLB Stats API client for live rosters / depth charts / transactions
+- [x] MLB Stats API client for live rosters / depth charts / transactions
 - [x] Combine traded players' rows by `player_id` (in the database)
-- [ ] Platoon splits (stats vs LHP / RHP)
+- [x] Platoon splits (stats vs LHP / RHP)
 
 ## Phase 2: Database (SQLite, free and built into Python) ✅
 - [x] Load the scraped CSVs into `data/sportsim.db` (tables: teams, players, batting, pitching, rosters)
@@ -29,17 +29,28 @@ flowchart LR
 - [ ] Park factors by batter handedness
 
 ## Phase 4: Simulation engine
-- [ ] Batter-vs-pitcher matchup model (e.g. log5 / odds-ratio)
-- [ ] Base-running & out logic, innings, extras
-- [ ] Lineups and starting pitcher / bullpen usage
+- [x] Batter-vs-pitcher matchup model (e.g. log5 / odds-ratio)
+- [x] Base-running & out logic, innings, extras
+- [x] Lineups and starting pitcher / bullpen usage
 - [ ] Box score output
 
-- [ ] Monte Carlo: run a matchup N times → win probability, score distribution
+- [x] Monte Carlo: run a matchup N times → win probability, score distribution
 - [ ] Full schedule → standings projections
 
 ## Phase 5: `main.py` to run simulations
-- [ ] e.g. `python main.py --home NYY --away BOS --games 1000`
-- [ ] Print box score / win probability summary
+- [x] `python -m sportsim.mlb.sim NYY BOS --date 2026-08-15`
+- [x] Print win probability summary
+
+## Done along the way
+- [x] MLB Stats API as main data source, Baseball-Reference as cross-check (`crosscheck.py`: identical 2026 totals)
+- [x] Backtest that judges probabilities, with Elo and home-field baselines ([BACKTEST.md](BACKTEST.md))
+- [x] Multi-year projections with aging and newcomer priors (`projections.py`)
+
+## Ideas, best first
+- [ ] Compare with betting lines
+- [ ] Better pitcher projections (pitch-level data)
+- [ ] Team fielding and base-running (what Elo currently adds)
+- [ ] Bullpen availability (who pitched yesterday), weather
 
 ## Later: Other sports
 - [ ] Reuse the same layout: `sportsim/<sport>/scrapers`, `sportsim/<sport>/sim`

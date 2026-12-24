@@ -1,6 +1,14 @@
 # Data sources
 
-## Baseball-Reference (in use)
+## MLB Stats API (main source)
+
+JSON at `https://statsapi.mlb.com/api/v1/`, downloaded by `src/sportsim/mlb/scrapers/mlbstats.py`: about 25 requests per season, plus 180 for rosters in the latest four seasons. List endpoints return only 50 rows unless you pass `limit`.
+
+It is the main source because it has what the sim needs and Baseball-Reference's season tables don't: stats up to any date (no peeking in backtests), starting lineups, rosters, splits, and results. `python -m sportsim.mlb.crosscheck` compares the two; their 2026 batting totals are identical.
+
+`src/sportsim/mlb/sim/transitions.csv` (how runners advance) was counted from the play-by-play of 900 randomly chosen 2024 games.
+
+## Baseball-Reference (cross-check)
 
 | | |
 |---|---|
@@ -24,9 +32,3 @@
 - Repeated header rows and "Team Totals" / "League Average" rows are dropped.
 
 **Why the data isn't in git:** Sports Reference licenses much of its data from third parties and limits redistribution, and this repo is public. Each machine scrapes its own copy into the git-ignored `data/` folder.
-
-## MLB Stats API (in use for park factors)
-
-`src/sportsim/mlb/scrapers/mlbstats.py` downloads each team's home/road totals (hitting and pitching) and home venue, 3 requests per season. List endpoints return only 50 rows unless you pass `limit`. Still planned: rosters, depth charts, schedules.
-
-Official, free JSON at `https://statsapi.mlb.com/api/v1/`. Best source for current rosters, depth charts, transactions and schedules. No scraping needed.
