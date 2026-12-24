@@ -45,7 +45,7 @@ Nothing is scheduled: someone, or something you set up, has to start it.
 
 ## Dry run: July 20 to August 2, 2026
 
-`daily replay` ran these 14 days as if live, looking at 12, 3, 6 and 9 PM ET. The point was to check that everything runs, **not** to judge or tune the model: nothing was changed because of these scores. The log is [predictions/dry-run-2026.csv](../predictions/dry-run-2026.csv).
+`daily replay` ran these 14 days as if live, looking at 12, 3, 6 and 9 PM ET. The point was to check that everything runs, **not** to judge or tune the model: nothing was changed because of these scores. It used the model from before park factors were split by batter side (version 606370e475). The log is [predictions/dry-run-2026.csv](../predictions/dry-run-2026.csv).
 
 - **186 of 192 games logged and scored.** The other 6 lineups were posted after one look and the game began before the next. `--watch 20` closes that gap.
 - **Nothing leaked in:** on the two days checked (31 games), odds from the cut-down replay database are identical to those from the full one.

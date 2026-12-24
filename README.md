@@ -13,7 +13,7 @@ A game simulator for different sports, driven by real player and team data. **ML
 | Backtest | ✅ Well calibrated; sim + Elo beats Elo alone on 2025-26 ([results](docs/BACKTEST.md)) |
 | Season simulation: standings and playoff odds | ✅ Working |
 | Daily log of win odds, scored afterwards | ✅ Ready for 2027 ([how](docs/DAILY_LOG.md)) |
-| Box scores | ⏳ Planned |
+| Box scores | ✅ Working (bullpen as one line) |
 | Other sports | 💭 Later |
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) for the full plan.
@@ -51,6 +51,7 @@ python -m sportsim.mlb.scrapers.mlbstats --years 9     # download 2018-2026, ~30
 python -m sportsim.mlb.db build
 python -m sportsim.mlb.sim NYY BOS                     # away team first, then home
 python -m sportsim.mlb.sim NYY BOS --date 2026-08-15   # as things stood on that date
+python -m sportsim.mlb.sim NYY BOS --box               # plus the box score of one simulated game
 python -m sportsim.mlb.sim NYY BOS --temp 88 --wind "12 mph, Out To CF"
 ```
 
@@ -115,7 +116,7 @@ sports-sim/
 │       ├── backtest.py    # is it any good?
 │       ├── daily.py       # logs win odds before each game, scores them later
 │       ├── ratings.py     # season totals → per-PA outcome rates
-│       └── sim/           # setup.py (who plays), engine.py (the game)
+│       └── sim/           # setup.py (who plays), engine.py (the game), boxscore.py
 ├── tests/                 # pytest tests (offline, no network)
 ├── predictions/           # the daily log (kept in git)
 ├── data/                  # scraped data + page cache (git-ignored)

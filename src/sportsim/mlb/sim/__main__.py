@@ -3,6 +3,7 @@ Simulate one matchup.
 
     python -m sportsim.mlb.sim NYY BOS                     # away team first, then home
     python -m sportsim.mlb.sim NYY BOS --date 2026-08-15   # as things stood on that date
+    python -m sportsim.mlb.sim NYY BOS --box               # and the box score of one simulated game
 
 If the two teams played on that date, the real lineups and starting pitchers are used.
 Otherwise each team's most recent lineup and its most recent starter.
@@ -16,6 +17,7 @@ import pandas as pd
 
 from sportsim.mlb import backtest, db, weather
 from sportsim.mlb.sim import engine, setup
+from sportsim.mlb.sim.boxscore import BoxScore
 
 
 def latest(games: pd.DataFrame, team: int) -> tuple:
@@ -48,7 +50,10 @@ def main():
     ap.add_argument("--sims", type=int, default=20000)
     ap.add_argument("--temp", type=float, help="temperature in F (default: on file, else usual for the park)")
     ap.add_argument("--wind", help='for example "12 mph, Out To CF"; used with --temp')
+    ap.add_argument("--box", type=int, nargs="?", const=1, metavar="N", help="also print the box score of the Nth simulated game (default: the 1st)")
     args = ap.parse_args()
+    if args.box is not None and not 1 <= args.box <= args.sims:
+        ap.error(f"--box must be between 1 and {args.sims}, the number of sims")
 
     if not db.has_table("games"):
         sys.exit("No games loaded. Run: python -m sportsim.mlb.scrapers.mlbstats, then python -m sportsim.mlb.db build")
@@ -70,7 +75,8 @@ def main():
         game = game.assign(temp=args.temp, wind=int(speed), wind_to=to)
     elif args.wind:
         sys.exit("--wind needs --temp as well")
-    scores = engine.simulate(**setup.Season(season).prepare(game), sims=args.sims)[0]
+    box = BoxScore(keep=args.box) if args.box else None
+    scores = engine.simulate(**setup.Season(season).prepare(game), sims=args.sims, box=box)[0]
     p = float((scores[:, 1] > scores[:, 0]).mean())
     _, rating = backtest.elo([], before=date)
     p_elo = backtest.elo_chance(rating[int(teams.at[home, "team_id"])], rating[int(teams.at[away, "team_id"])])
@@ -90,6 +96,10 @@ def main():
     print(f"{'Average runs':16}{scores[:, 0].mean():>7.2f}{scores[:, 1].mean():>7.2f}")
     top = pd.Series([f"{a}-{h}" for a, h in scores]).value_counts(normalize=True).head(5)
     print(f"\nMost common scores ({away}-{home}): " + ", ".join(f"{s} ({v:.1%})" for s, v in top.items()))
+    if box:
+        lineups = [[names.get(i, "unknown") for i in setup.ids(row[f"{side}_lineup"])] for side in ("away", "home")]
+        print(f"\nBox score of simulated game {args.box:,} (one possible game, not a forecast)\n")
+        print(box.text(0, args.box - 1, (away, home), lineups, (starter("away"), starter("home"))))
 
 
 if __name__ == "__main__":

@@ -62,5 +62,6 @@ src/sportsim/
     └── sim/
         ├── setup.py     who plays: lineups, starters, bullpens, park, home field
         ├── engine.py    plays the games
+        ├── boxscore.py  what each batter and pitcher did in them (only when asked for)
         └── transitions.csv   how runners move on each outcome, counted from 900 real games
 ```
