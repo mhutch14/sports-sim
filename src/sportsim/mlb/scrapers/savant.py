@@ -5,12 +5,15 @@ Pitch quality: velocity, swings and misses, ground balls and so on settle down m
 so they say more about next season than last season's hits and home runs do.
 
 Fielding: runs saved by each player, and how many outs he spent at each position.
+Form: expected results, exit velocity, whiffs and pitch speed this season, up to a date.
 Base-running: runs added by steals and by taking (or not taking) extra bases.
 
-Downloaded by scrapers.mlbstats along with everything else; one request per season each.
+Downloaded by scrapers.mlbstats along with everything else; one request per season each
+(ten for form).
 """
 
 import io
+import time
 
 import pandas as pd
 import requests
@@ -87,3 +90,40 @@ def scrape_fielding(season: int) -> pd.DataFrame:
 def scrape_running(season: int) -> pd.DataFrame:
     return parse_running(_download("baserunning-run-value", game_type="Regular", season_start=season, season_end=season,
                                    split="no", n=1, team="", type="Bat", with_team_only=1), season)
+
+
+# --------------------------------------------------------------------------- #
+# Form: this season so far
+# --------------------------------------------------------------------------- #
+# our column → Savant's. solid_speed counts weak contact as 88 mph, so mishits don't blur it.
+FORM_COLUMNS = {"pa": "pa", "bip": "bip", "woba": "woba", "xwoba": "xwoba", "exit_velocity": "launch_speed",
+                "solid_speed": "hyper_speed", "whiff": "swing_miss_percent", "velocity": "velocity"}
+
+
+def parse_form(text: str, season: int) -> pd.DataFrame:
+    if not text.strip():
+        return pd.DataFrame()
+    d = pd.read_csv(io.StringIO(text))
+    if d.empty:
+        return d
+    _need(d, {"player_id", *FORM_COLUMNS.values()}, season)
+    return d.rename(columns={"player_id": "mlb_id", **{v: k for k, v in FORM_COLUMNS.items()}})[
+        ["mlb_id", *FORM_COLUMNS]].drop_duplicates("mlb_id")
+
+
+def scrape_form(season: int, days: list) -> pd.DataFrame:
+    """Every hitter and pitcher from Opening Day up to, not including, each of `days`."""
+    frames = []
+    for day in days:
+        before = (pd.Timestamp(day) - pd.Timedelta(days=1)).strftime("%Y-%m-%d")
+        for group, who in (("hitting", "batter"), ("pitching", "pitcher")):
+            time.sleep(0.5)
+            resp = requests.get("https://baseballsavant.mlb.com/statcast_search/csv", timeout=120, params={
+                "all": "true", "hfGT": "R|", "hfSea": f"{season}|", "player_type": who, "group_by": "name",
+                "game_date_gt": f"{season}-03-01", "game_date_lt": before, "min_pitches": 0, "min_results": 0, "min_pas": 0,
+                **{f"chk_stats_{c}": "on" for c in ("pa", "bip", "woba", "xwoba", "launch_speed", "velocity")}})
+            resp.raise_for_status()
+            d = parse_form(resp.content.decode("utf-8-sig"), season)
+            if not d.empty:
+                frames.append(d.assign(grp=group, as_of=day))
+    return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=["mlb_id", *FORM_COLUMNS, "grp", "as_of"])

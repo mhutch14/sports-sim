@@ -42,7 +42,7 @@ src/sportsim/
     ├── scrapers/
     │   ├── bref.py      fetch + parse + save CSVs
     │   ├── mlbstats.py  MLB Stats API: stats, games, lineups, rosters
-    │   └── savant.py    Baseball Savant: pitch quality, fielding, base-running
+    │   └── savant.py    Baseball Savant: pitch quality, form, fielding, base-running
     ├── db.py            CSVs → SQLite, season totals, query helper
     ├── parks.py         home/road splits → park factors; neutralize ratings, apply a park
     ├── ratings.py       season totals → per-PA outcome rates (league_rates, *_ratings tables)
