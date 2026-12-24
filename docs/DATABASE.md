@@ -71,6 +71,7 @@ Players are keyed by `mlb_id`, teams by `team_id`. These are different ids from 
 | `people` | player and season: bats, throws, birth date, position |
 | `games` | game: score, starting pitchers, lineups in batting order |
 | `actives` | player on a team's active roster at `as_of` |
+| `moves` | player joining (`in`), leaving (`out`) or being traded to (`trade`) `team_id` on `date`, seasons since 2021 |
 | `forty_man` | player on a team's 40-man roster at `as_of`: position and status (A active, D7-D60 injured list, RM in the minors) |
 | `fielding` | player and season: runs saved (glove, framing, catching) and outs at each position (from Baseball Savant) |
 | `running` | player and season: base-running runs (from Baseball Savant) |
