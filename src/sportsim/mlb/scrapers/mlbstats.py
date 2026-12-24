@@ -290,8 +290,8 @@ def parse_moves(payload: dict, teams: set) -> pd.DataFrame:
 def scrape_moves(season: int) -> pd.DataFrame:
     teams = set(parse_teams(get("teams", sportId=1, season=season))["team_id"])
     months = [(f"{season}-{m:02d}-01", (pd.Timestamp(season, m, 1) + pd.offsets.MonthEnd()).strftime("%Y-%m-%d")) for m in range(3, 11)]
-    return pd.concat([parse_moves(get("transactions", sportId=1, startDate=a, endDate=b), teams)
-                      for a, b in months if pd.Timestamp(a) <= pd.Timestamp(today())], ignore_index=True).drop_duplicates()
+    found = [parse_moves(get("transactions", sportId=1, startDate=a, endDate=b), teams) for a, b in months if pd.Timestamp(a) <= pd.Timestamp(today())]
+    return pd.concat([parse_moves({"transactions": []}, teams), *found], ignore_index=True).drop_duplicates()
 
 
 def parse_forty_man(payload: dict, day: str, team: int) -> pd.DataFrame:
@@ -302,7 +302,7 @@ def parse_forty_man(payload: dict, day: str, team: int) -> pd.DataFrame:
 
 def scrape_forty_man(season: int) -> pd.DataFrame:
     teams = parse_teams(get("teams", sportId=1, season=season))["team_id"]
-    days = [d for d in [f"{season}-04-01", *snapshot_dates(season)] if pd.Timestamp(d) <= pd.Timestamp(today())]
+    days = [d for d in [min(f"{season}-04-01", today()), *snapshot_dates(season)] if pd.Timestamp(d) <= pd.Timestamp(today())]
     return pd.concat([parse_forty_man(get(f"teams/{t}/roster", rosterType="40Man", date=d), d, t) for d in days for t in teams],
                      ignore_index=True)
 
