@@ -412,6 +412,8 @@ def elo(seasons, before: str = "9999", db_path=None) -> tuple:
         rating[r.home_id], rating[r.away_id] = h + ELO_K * (won - p), a - ELO_K * (won - p)
         if r.season in seasons:
             out.append((r.game_pk, p))
+    if year and year < int(before[:4]) < 9999:                 # asked before the first game of a new season
+        rating = {t: 1500 + ELO_CARRY ** (int(before[:4]) - year) * (v - 1500) for t, v in rating.items()}
     return pd.DataFrame(out, columns=["game_pk", "elo"]), rating
 
 
@@ -495,11 +497,17 @@ def score_table(pred: pd.DataFrame, columns: dict) -> pd.DataFrame:
 
 def games_report(seasons=TEST, sims: int = 1000):
     pred = add_rivals(pd.concat(predict_many([(s, setup.FEATURES, sims) for s in seasons]), ignore_index=True))
-    y = pred["home_win"].to_numpy(float)
     print(f"{len(pred)} games, seasons {', '.join(map(str, seasons))}, {sims} sims each\n")
+    print_scores(pred)
+    return pred
+
+
+def print_scores(pred: pd.DataFrame):
+    """pred: home_win, date, runs, actual_runs and the columns of add_rivals."""
+    y = pred["home_win"].to_numpy(float)
     print(score_table(pred, {"sim + Elo": "blend", "sim": "p_home", "Elo": "elo", "home team": "home team", "coin flip": "coin flip"}).round(4).to_string())
     print("\nImprovement in log loss (x1000), with 95% range:")
-    for ours, rival in (("p_home", "home team"), ("p_home", "elo"), ("blend", "elo")):
+    for ours, rival in (("p_home", "home team"), ("p_home", "elo"), ("blend", "home team"), ("blend", "elo")):
         gain, lo, hi = gain_range(log_loss(pred[ours], y), log_loss(pred[rival], y), pred["date"])
         name = {"p_home": "sim", "blend": "sim + Elo"}[ours]
         print(f"  {name + ' over ' + rival:22} {1000 * gain:+.1f}  ({1000 * lo:+.1f} to {1000 * hi:+.1f})")
@@ -508,7 +516,6 @@ def games_report(seasons=TEST, sims: int = 1000):
         print((100 * calibration_table(pred[ours], y)).assign(games=lambda t: t["games"] / 100).round(1).to_string())
     print(f"\nRuns per game: sim {pred['runs'].mean():.2f}, real {pred['actual_runs'].mean():.2f}; "
           f"correlation {pred['runs'].corr(pred['actual_runs']):.2f}")
-    return pred
 
 
 def market_report(sims: int = 1000):

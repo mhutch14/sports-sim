@@ -45,6 +45,7 @@ import requests
 from sportsim.mlb.scrapers.savant import scrape_fielding, scrape_form, scrape_pitch_quality, scrape_running
 
 BASE = "https://statsapi.mlb.com/api/v1"
+FEED = "https://statsapi.mlb.com/api/v1.1/game/{}/feed/live"
 DELAY_SECONDS = 0.5
 REPO_ROOT = Path(__file__).resolve().parents[4]
 CSV_ROOT = REPO_ROOT / "data" / "mlb"
@@ -57,9 +58,15 @@ STATS = {"r": "runs", "h": "hits", "doubles": "doubles", "triples": "triples", "
          "bb": "baseOnBalls", "so": "strikeOuts", "hbp": "hitByPitch"}
 
 
+def today() -> str:
+    """The date in baseball's time zone, wherever this runs (cloud machines are usually on UTC)."""
+    return pd.Timestamp.now("America/New_York").strftime("%Y-%m-%d")
+
+
 def get(path: str, **params) -> dict:
+    """`path`: under BASE, or a full address."""
     time.sleep(DELAY_SECONDS)
-    resp = requests.get(f"{BASE}/{path}", params=params, timeout=90)
+    resp = requests.get(path if path.startswith("https://") else f"{BASE}/{path}", params=params, timeout=90)
     resp.raise_for_status()
     return resp.json()
 
@@ -87,7 +94,13 @@ def parse_splits(payload: dict, group: str) -> pd.DataFrame:
             rows.append({"mlb_id": s["team"]["id"], "split": {"h": "home", "a": "away"}[code],
                          "g": int(st["gamesPlayed"]), "pa": int(st[pa_key]),
                          **{col: int(st[key]) for col, key in STATS.items()}})
-    return pd.DataFrame(rows)
+    return pd.DataFrame(rows, columns=["mlb_id", "split", "g", "pa", *STATS])
+
+
+def fill_teams(splits: pd.DataFrame, teams) -> pd.DataFrame:
+    """Zeros for teams that haven't played at home or away yet: normal in the first days of a season."""
+    every = pd.MultiIndex.from_product([teams, ["home", "away"]], names=["mlb_id", "split"])
+    return splits.set_index(["mlb_id", "split"]).reindex(every, fill_value=0).reset_index()
 
 
 def combine(teams: pd.DataFrame, hitting: pd.DataFrame, pitching: pd.DataFrame) -> pd.DataFrame:
@@ -113,6 +126,8 @@ def scrape_parks(season: int) -> pd.DataFrame:
                                   season=season, sportId=1, gameType="R",
                                   limit=500), g)          # default is only 50 rows
               for g in ("hitting", "pitching")}
+    if season >= int(today()[:4]):
+        splits = {g: fill_teams(d, teams["mlb_id"]) for g, d in splits.items()}
     return combine(teams, splits["hitting"], splits["pitching"])
 
 
@@ -149,7 +164,7 @@ def scrape_players(season: int) -> pd.DataFrame:
     for group in ("hitting", "pitching"):
         frames.append(parse_players(get("stats", stats="season", group=group, **common), group).assign(as_of="final"))
         for day in snapshot_dates(season):
-            if pd.Timestamp(day) > pd.Timestamp.now():
+            if pd.Timestamp(day) > pd.Timestamp(today()):
                 continue
             before = (pd.Timestamp(day) - pd.Timedelta(days=1)).strftime("%Y-%m-%d")
             df = parse_players(get("stats", stats="byDateRange", group=group, startDate=f"{season}-02-15",
@@ -165,7 +180,7 @@ def scrape_platoon(season: int) -> pd.DataFrame:
 
 
 def scrape_current_form(season: int) -> pd.DataFrame:
-    return scrape_form(season, [d for d in snapshot_dates(season) if pd.Timestamp(d) <= pd.Timestamp.now()])
+    return scrape_form(season, [d for d in snapshot_dates(season) if pd.Timestamp(d) <= pd.Timestamp(today())])
 
 
 def scrape_people(season: int) -> pd.DataFrame:
@@ -205,11 +220,40 @@ def scrape_games(season: int) -> pd.DataFrame:
     return pd.concat([f for f in frames if not f.empty], ignore_index=True).drop_duplicates("game_pk", keep="last")
 
 
+FEED_FIELDS = ("metaData,timeStamp,gameData,game,pk,gameNumber,doubleHeader,datetime,dateTime,officialDate,startTimeTBD,status,codedGameState,"
+               "teams,home,away,id,venue,weather,temp,wind,probablePitchers,liveData,boxscore,battingOrder")
+
+
+def parse_pregame(payload: dict) -> dict:
+    """One game as it stands before first pitch: like a row of parse_games, plus start time, state and weather."""
+    d, box = payload["gameData"], payload["liveData"]["boxscore"]["teams"]
+    when, w = d["datetime"], d.get("weather") or {}
+    row = {"game_pk": d["game"]["pk"], "date": when["officialDate"], "start": when["dateTime"], "seen": payload["metaData"]["timeStamp"],
+           "state": d["status"]["codedGameState"], "loose_start": bool(d["status"].get("startTimeTBD") or d["game"].get("gameNumber", 1) > 1),
+           "venue_id": d["venue"]["id"], **(parse_reading(w) if w.get("temp") else {"temp": None, "wind": None, "wind_to": None})}
+    for side in ("home", "away"):
+        row[f"{side}_id"] = d["teams"][side]["id"]
+        row[f"{side}_sp"] = d.get("probablePitchers", {}).get(side, {}).get("id")
+        row[f"{side}_lineup"] = " ".join(map(str, box[side].get("battingOrder", [])))
+    return row
+
+
+def pregame(game_pk: int, at: str = None) -> dict:
+    """`at` (YYYYMMDD_HHMMSS, UTC): as MLB's feed stood then. Check `seen`: if nothing was kept from that time, a later version comes back."""
+    return parse_pregame(get(FEED.format(game_pk), fields=FEED_FIELDS, **({"timecode": at} if at else {})))
+
+
+def scheduled(date: str) -> list:
+    """Ids of the day's regular-season games."""
+    days = get("schedule", sportId=1, gameType="R", date=date, fields="dates,games,gamePk")["dates"]
+    return list(dict.fromkeys(g["gamePk"] for d in days for g in d["games"]))
+
+
 def scrape_actives(season: int) -> pd.DataFrame:
     ids = parse_teams(get("teams", sportId=1, season=season))["team_id"]
     rows = []
-    for day in [f"{season}-04-01", *snapshot_dates(season)]:
-        if pd.Timestamp(day) > pd.Timestamp.now():
+    for day in [min(f"{season}-04-01", today()), *snapshot_dates(season)]:       # before April 1, today's rosters
+        if pd.Timestamp(day) > pd.Timestamp(today()):
             continue
         for team in ids:
             roster = get(f"teams/{team}/roster", rosterType="active", date=day).get("roster", [])
@@ -246,7 +290,7 @@ def scrape_moves(season: int) -> pd.DataFrame:
     teams = set(parse_teams(get("teams", sportId=1, season=season))["team_id"])
     months = [(f"{season}-{m:02d}-01", (pd.Timestamp(season, m, 1) + pd.offsets.MonthEnd()).strftime("%Y-%m-%d")) for m in range(3, 11)]
     return pd.concat([parse_moves(get("transactions", sportId=1, startDate=a, endDate=b), teams)
-                      for a, b in months if pd.Timestamp(a) <= pd.Timestamp.now()], ignore_index=True).drop_duplicates()
+                      for a, b in months if pd.Timestamp(a) <= pd.Timestamp(today())], ignore_index=True).drop_duplicates()
 
 
 def parse_forty_man(payload: dict, day: str, team: int) -> pd.DataFrame:
@@ -257,7 +301,7 @@ def parse_forty_man(payload: dict, day: str, team: int) -> pd.DataFrame:
 
 def scrape_forty_man(season: int) -> pd.DataFrame:
     teams = parse_teams(get("teams", sportId=1, season=season))["team_id"]
-    days = [d for d in [f"{season}-04-01", *snapshot_dates(season)] if pd.Timestamp(d) <= pd.Timestamp.now()]
+    days = [d for d in [f"{season}-04-01", *snapshot_dates(season)] if pd.Timestamp(d) <= pd.Timestamp(today())]
     return pd.concat([parse_forty_man(get(f"teams/{t}/roster", rosterType="40Man", date=d), d, t) for d in days for t in teams],
                      ignore_index=True)
 
@@ -276,11 +320,11 @@ def parse_workloads(payload: dict, day: str) -> pd.DataFrame:
 def scrape_workloads(season: int) -> pd.DataFrame:
     schedule = get("schedule", sportId=1, gameType="R", startDate=f"{season}-03-01", endDate=f"{season}-10-15",
                    fields="dates,date")
-    today = pd.Timestamp.now().strftime("%Y-%m-%d")
+    now = today()
     days = [parse_workloads(get("stats", stats="byDateRange", group="pitching", startDate=d["date"], endDate=d["date"],
                                 season=season, sportId=1, gameType="R", playerPool="ALL", limit=5000), d["date"])
-            for d in schedule["dates"] if d["date"] < today]
-    return pd.concat(days, ignore_index=True)
+            for d in schedule["dates"] if d["date"] < now]
+    return pd.concat([pd.DataFrame(columns=["date", "team_id", "mlb_id", "gs", "pitches", "bf"]), *[d for d in days if not d.empty]], ignore_index=True)
 
 
 POSITION_BATCH = 50
@@ -303,6 +347,11 @@ def scrape_positions(season: int) -> pd.DataFrame:
     return pd.concat(frames, ignore_index=True).drop_duplicates(["game_pk", "mlb_id"])
 
 
+def parse_reading(w: dict) -> dict:
+    speed, _, direction = w.get("wind", "0 mph, None").partition(" mph, ")
+    return {"temp": int(w["temp"]), "wind": int(speed) if speed.isdigit() else 0, "wind_to": direction or "None"}
+
+
 def parse_weather(payload: dict) -> pd.DataFrame:
     """Wind comes as '7 mph, Out To CF'. Games without a reading are left out."""
     rows = {}
@@ -311,10 +360,7 @@ def parse_weather(payload: dict) -> pd.DataFrame:
             w = g.get("weather") or {}
             if g["status"].get("codedGameState") in ("D", "C") or not w.get("temp"):
                 continue
-            speed, _, direction = w.get("wind", "0 mph, None").partition(" mph, ")
-            rows[g["gamePk"]] = {"game_pk": g["gamePk"], "venue_id": g["venue"]["id"], "temp": int(w["temp"]),
-                                 "wind": int(speed) if speed.isdigit() else 0, "wind_to": direction or "None",
-                                 "sky": w.get("condition")}
+            rows[g["gamePk"]] = {"game_pk": g["gamePk"], "venue_id": g["venue"]["id"], **parse_reading(w), "sky": w.get("condition")}
     return pd.DataFrame(rows.values())
 
 
