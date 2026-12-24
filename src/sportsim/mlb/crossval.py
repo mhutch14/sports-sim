@@ -13,7 +13,7 @@ That is fine for constants such as "how fast do hitters age". Players, parks and
 only ever judged on what came before the game, as always.)
 
 Use this to choose between ideas, and keep 2025-2026 for a rare final check: every look at
-those makes them less of a test. Not covered: projected standings (season.py).
+those makes them less of a test. Projected standings have their own version: season_crossval.py.
 """
 
 import argparse
@@ -24,7 +24,7 @@ from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 import pandas as pd
 
-from sportsim.mlb import backtest as bt, db, defense, fatigue, projections as proj, weather
+from sportsim.mlb import backtest as bt, db, defense, fatigue, playing_time, projections as proj, weather
 from sportsim.mlb.sim import setup
 
 SEASONS = (2021, 2022, 2023, 2024)
@@ -44,6 +44,8 @@ def using(c: dict):
         swap.append((proj, "pitch_weights", lambda: c["pitch"]))
     if "form" in c:
         swap.append((proj, "form_weights", lambda group: c["form"][group]))
+    if "playing_time" in c:
+        swap.append((playing_time, "weights", lambda: c["playing_time"]))
     if "defense" in c:
         swap.append((defense, "PARAMS", c["defense"]))
     old = [(place, name, getattr(place, name)) for place, name, _ in swap]
@@ -137,8 +139,8 @@ def compare(new: pd.DataFrame, old: pd.DataFrame, name: str):
         print(f"  {label:10} {gain_text(both[c], old[c], both)}")
 
 
-def check_data():
-    missing = [f"{t} {s}" for t in NEEDED for s in SEASONS
+def check_data(needed=NEEDED):
+    missing = [f"{t} {s}" for t in needed for s in SEASONS
                if not db.has_table(t) or not db.query(f"SELECT 1 FROM {t} WHERE season = ? LIMIT 1", (s,)).size]
     if missing:
         raise SystemExit(f"Missing: {', '.join(missing)}.\nRun these first:\n"

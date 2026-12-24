@@ -65,8 +65,8 @@ def matchups(s: setup.Season, date: str, seed: int = 0) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def strength(season: int, date: str, sims: int = 400, db_path: Path = None) -> tuple:
-    """(log-odds strength per team in TEAMS order, home advantage), sim and Elo combined."""
+def opinions(season: int, date: str, sims: int = 400, db_path: Path = None) -> tuple:
+    """What the sim and Elo each say, in log-odds: (sim's strengths in TEAMS order, its home advantage, Elo's, its home advantage)."""
     s = setup.Season(season, FEATURES, db_path)
     games = matchups(s, date)
     x = s.prepare(games)
@@ -78,12 +78,16 @@ def strength(season: int, date: str, sims: int = 400, db_path: Path = None) -> t
     A[n, games["h"]], A[n, games["a"]], A[n, 30] = 1, -1, 1
     A[-1, :30] = 1                                             # strengths average zero
     fit = np.linalg.lstsq(A, np.append(np.log(p / (1 - p)), 0), rcond=None)[0]
-    rating = backtest.elo([], before=date, db_path=db_path)[1]
-    if season not in db.query("SELECT DISTINCT season FROM games WHERE final = 1 AND date < ?", (date,), db_path=db_path)["season"].values:
-        rating = {t: 1500 + backtest.ELO_CARRY * (v - 1500) for t, v in rating.items()}      # new season: pull toward average
+    rating = backtest.elo([], before=date, db_path=db_path)[1]                 # before a season's first game: already pulled toward average
     e = np.array([rating.get(t, 1500) for t in TEAMS]) * np.log(10) / 400
-    mix = backtest.BLEND_STRETCH / 2
-    return mix * (fit[:30] + e - e.mean()), mix * (fit[30] + backtest.ELO_HOME * np.log(10) / 400)
+    return fit[:30], fit[30], e - e.mean(), backtest.ELO_HOME * np.log(10) / 400
+
+
+def strength(season: int, date: str, sims: int = 400, db_path: Path = None) -> tuple:
+    """(log-odds strength per team in TEAMS order, home advantage), sim and Elo combined."""
+    sim, sim_home, elo, elo_home = opinions(season, date, sims, db_path)
+    mix = backtest.BLEND_STRETCH / 2                           # weights by time of year did no better: season_crossval.py
+    return mix * (sim + elo), mix * (sim_home + elo_home)
 
 
 # ---- 2. schedule ---------------------------------------------------------------- #
@@ -196,7 +200,7 @@ def check(seasons, sds=(STRENGTH_SD,), dates=CHECK_DATES) -> pd.DataFrame:
         n_left = pd.concat([left["home_id"], left["away_id"]]).map(INDEX).value_counts().reindex(range(30), fill_value=0).to_numpy()
         pace = now[:, 0] + n_left * (now[:, 0] + 35) / (now.sum(axis=1) + 70)
         rating = backtest.elo([], before=date)[1]
-        e = np.array([rating[t] for t in TEAMS]) * (backtest.ELO_CARRY if not len(done) else 1) * np.log(10) / 400
+        e = np.array([rating[t] for t in TEAMS]) * np.log(10) / 400
         elo = project(season, date, 2000, 0, known=(e - e.mean(), backtest.ELO_HOME * np.log(10) / 400))["wins"].to_numpy()
         rng = np.random.default_rng(1)
         real = np.mean([np.isin(np.arange(30), seeds(final[None], rng)[0]) for _ in range(50)], axis=0)     # ties: shared

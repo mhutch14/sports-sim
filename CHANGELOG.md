@@ -3,6 +3,10 @@
 Newest first. Add a line here whenever you finish something worth remembering.
 
 ## 2026-12-24
+- Projected standings now tell starters from relievers better (`starter_features` in `playing_time.py`): starts given to the wrong pitcher fell from 33.9% to 30.2% on unseen 2025-26. Win totals don't get measurably better (+0.01, -0.02 to +0.04), and even knowing every future start would gain only about 0.1 wins. No new data needed.
+- Tried tuning the season forecast separately from single games: different weights for sim and Elo by time of year, and a different spread. Fitted on the other seasons of 2021-2024, no version beats today's settings, and even fitting on the seasons being scored gains only 0.04 wins. Left as it was.
+- Fixed preseason projected standings: with the day's change to Elo, ratings were pulled toward average twice before a season's first game.
+- Added a bigger, fair test for projected standings (`python -m sportsim.mlb.season_crossval`, about 5 minutes): 2021-2024, six dates a season, each season projected by a model fitted without it. Use `--save` and `--against` to try ideas.
 - Added a daily log of win odds for 2027 (`python -m sportsim.mlb.daily run`): updates the data, simulates each game once its lineups are posted, and saves the odds with the time and model version in `predictions/`. Saved lines never change. `daily score` compares them with Elo and the home win rate, `daily replay` runs past days as if live. See docs/DAILY_LOG.md.
 - The downloader and Elo now work in the first days of a season: teams without home or road games yet, rosters before April 1, and Elo's pull toward average before the first game. "Today" now means the date in New York, also on machines set to UTC.
 - Added box scores (`python -m sportsim.mlb.sim NYY BOS --box`, or `box=BoxScore()` in `engine.simulate`): runs by inning, and what each batter, the starters and the bullpens did. Win odds and scores are unchanged. Relievers share one line, and there are no earned runs, because the engine doesn't model individual relievers or errors.
