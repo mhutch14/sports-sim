@@ -53,13 +53,24 @@ Pitch quality is velocity, whiffs, chases, ground balls and contact quality over
 
 ## Against sportsbooks
 
-Closing odds are the toughest rival. The comparison is built, but **no result yet**: the data has to be downloaded by hand, because the site asks visitors to prove they are human.
+Closing odds are the toughest rival: books see injuries, weather and everyone else's models. 1,614 games of 2026:
 
-1. Open https://data.mendeley.com/datasets/5mygfmbjsj/1 and download `mlb_2026_closing_prices_vs_results.csv`.
+| | Log loss | Brier | Winners picked |
+|---|---|---|---|
+| **sportsbooks** | **0.6794** | **0.2433** | 56.5% |
+| sim + Elo | 0.6809 | 0.2440 | 54.8% |
+| sim | 0.6818 | 0.2444 | 54.9% |
+| Elo | 0.6846 | 0.2458 | 55.3% |
+| home win rate | 0.6915 | 0.2492 | 52.9% |
+
+The books' lead in log loss x1000: +1.4 (-1.9 to +5.0) over sim + Elo, +2.3 (-1.9 to +6.7) over the sim, +5.2 (+0.3 to +10.0) over Elo. The books are ahead, but one season can't prove by how much. When sim + Elo and the books differ by 2 points or more, results land closer to the books. **This is not evidence that the sim can win bets**: that would need beating the books by more than their margin.
+
+**About the data.** 249 games are listed twice with different prices. In 91% of them a neighbouring game of the same series is missing from the file (3% for other games), so one price was probably attached to the wrong game. Both copies are left out. Averaging them instead gives nearly the same answer (+1.7, -1.4 to +5.1).
+
+To rerun it:
+1. Open https://data.mendeley.com/datasets/5mygfmbjsj/1 and download `mlb_2026_closing_prices_vs_results.csv` (by hand: the site asks visitors to prove they are human).
 2. Put it in `data/odds/`.
 3. `python -m sportsim.mlb.odds`, then `python -m sportsim.mlb.backtest market`. Run the first one again after any `db build`.
-
-It covers 2026 only. The report shows how far behind the books the sim is, and who is right when they disagree. Expect to lose: beating closing odds would be a surprise worth double-checking.
 
 ## What each feature adds (2023-2024, log loss x1000)
 
@@ -77,5 +88,5 @@ Measured before pitch quality was added.
 Only batters and starters are clearly proven at game level. The rest are too small to separate from luck in two seasons. Handedness does clearly help when predicting batters' results against lefties and righties.
 
 ## Not tested
-- **Betting lines.** Built, waiting for the data (above).
+- **Betting lines before 2026.** The free file covers one season.
 - **Total runs.** The average is right (9.08 simulated, 8.93 real), but the sim barely tells high-scoring games from low-scoring ones (correlation 0.12). Don't rely on it for totals.

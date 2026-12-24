@@ -90,6 +90,9 @@ def test_matching_is_strict():
         {**row, "date_utc": "2026-07-07T23:00:00Z", "home_score": 1, "away_score": 4},        # wrong score
     ])
     out = odds.match(lines, games, codes)
+    assert out.attrs == {"unclear": 1, "not_found": 1}
+    twice = pd.concat([lines.iloc[[0]], lines.iloc[[0]].assign(home_no_vig_close_prob=.6)])
+    assert odds.match(twice, games, codes).empty                                              # two prices, one game
     assert list(out["game_pk"]) == [10] and out["p_market"].iloc[0] == .55
     with pytest.raises(ValueError, match="lacks columns"):
         odds.match(lines.drop(columns="away_team"), games, codes)

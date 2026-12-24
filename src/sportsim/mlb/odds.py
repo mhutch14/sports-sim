@@ -76,9 +76,15 @@ def match(odds: pd.DataFrame, games: pd.DataFrame, codes: dict) -> pd.DataFrame:
     m = o.merge(g[["season", "game_pk", "game_day", "home", "away", "home_score", "away_score"]],
                 on=["home", "away", "home_score", "away_score"])
     m = m[(m["day"] - m["game_day"]).dt.days.isin([0, 1])]
-    m = m[~m.duplicated("row", keep=False) & ~m.duplicated("game_pk", keep=False)]
+    # Two prices for one game usually means one belongs to the next game of the series and
+    # got the wrong result attached. We can't tell which, so neither is used.
+    unclear = m.duplicated("row", keep=False) | m.duplicated("game_pk", keep=False)
+    n_unclear, n_found = m.loc[unclear, "row"].nunique(), m["row"].nunique()
+    m = m[~unclear]
     m = m[m["home_no_vig_close_prob"].between(0.01, 0.99)]
-    return m[["season", "game_pk", "home_no_vig_close_prob"]].rename(columns={"home_no_vig_close_prob": "p_market"})
+    out = m[["season", "game_pk", "home_no_vig_close_prob"]].rename(columns={"home_no_vig_close_prob": "p_market"})
+    out.attrs = {"unclear": n_unclear, "not_found": len(odds) - n_found}
+    return out
 
 
 def main():
@@ -93,8 +99,10 @@ def main():
         out.to_sql("odds", con, if_exists="replace", index=False)
     print(f"Matched {len(out)} of {len(odds)} rows to games "
           f"({', '.join(f'{s}: {n}' for s, n in out['season'].value_counts().sort_index().items())})")
-    if len(out) < 0.95 * len(odds):
-        print("More than 5% didn't match - check the file's teams, dates and scores before trusting the comparison.")
+    print(f"Left out: {out.attrs['unclear']} rows where a game has two prices or a price fits two games, "
+          f"{out.attrs['not_found']} with no such regular-season game")
+    if out.attrs["not_found"] > 0.05 * len(odds):
+        print("More than 5% fit no game - check the file's teams, dates and scores before trusting the comparison.")
 
 
 if __name__ == "__main__":
