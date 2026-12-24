@@ -130,6 +130,8 @@ def files_needed(season: int) -> dict:
     need = {s: ["games"] for s in range(ELO_FROM, season)}
     for s in range(season - 5, season):
         need[s] = list(PAST) if s >= season - 3 else sorted({*need.get(s, []), "park_splits"})
+        if "park_sides" in mlbstats.SCRAPES:                   # park factors by batter side, where the model has them
+            need[s].append("park_sides")
     return dict(sorted(need.items()))
 
 

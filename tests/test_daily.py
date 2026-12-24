@@ -150,6 +150,15 @@ def test_score_prints_every_rival(tmp_path, capsys):
 
 
 # ---- data ------------------------------------------------------------------------------------ #
+def test_files_needed_follow_the_model(monkeypatch):
+    monkeypatch.setattr(mlbstats, "SCRAPES", {"park_splits": None})
+    need = daily.files_needed(2027)
+    assert min(need) == daily.ELO_FROM and max(need) == 2026 and need[2021] == ["games"] and need[2022] == ["games", "park_splits"]
+    monkeypatch.setattr(mlbstats, "SCRAPES", {"park_splits": None, "park_sides": None})
+    need = daily.files_needed(2027)
+    assert all("park_sides" in need[s] for s in range(2022, 2027)) and "park_sides" not in need[2021]
+
+
 def test_monthly_files_are_due_once_a_month():
     due = daily.month_due
     assert due(2027, "2027-06-10", "") and due(2027, "2027-03-28", "2027-03-27")
