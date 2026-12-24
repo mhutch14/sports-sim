@@ -21,11 +21,11 @@ from sportsim.mlb import db, defense, fatigue, matchup, parks, projections as pr
 from sportsim.mlb.ratings import OUTCOMES, batting_outcomes
 
 FEATURES = ("batters", "starters", "handedness", "park", "bullpen", "in_season", "fielding", "running", "tired_bullpen",
-            "real_positions", "weather", "form")
+            "real_positions", "weather", "form", "minors")
 AVG_STARTER_BF = 21.9                # 900 games from 2024
 # Projections run slightly too kind to hitters: real / predicted league rates over 2023-2024,
 # for every outcome but "out" (which takes up the difference)
-LEVEL = np.array([0.992, 0.984, 0.983, 0.995, 0.978, 0.936, 0.977])
+LEVEL = np.array([1.011, 1.010, 0.997, 0.990, 0.991, 0.960, 0.993])
 BEST_ARMS = 3                        # relievers trusted with close, late games
 
 
@@ -71,9 +71,10 @@ class Season:
         league = proj.league_now(hist["hitting"])[OUTCOMES].to_numpy(float)
         out = {"league": league}
         for g in hist:
-            p = proj.project(g, self.season, as_of, db_path=self.db_path, form="form" in self.features)
+            p = proj.project(g, self.season, as_of, db_path=self.db_path, form="form" in self.features,
+                             minors="minors" in self.features)
             out[g] = dict(zip(p.index, p.to_numpy(float)))
-            new = proj.project(g, self.season, as_of, ids=[-1], db_path=self.db_path)
+            new = proj.project(g, self.season, as_of, ids=[-1], db_path=self.db_path, minors="minors" in self.features)
             out[g + "_new"] = new.to_numpy(float)[0]
         if "fielding" in self.features:                        # take out what pitchers owe to past fielders
             glove, framing = defense.team_history(self.season, self.db_path)

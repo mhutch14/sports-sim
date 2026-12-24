@@ -52,6 +52,7 @@ CSV_TABLES = {
     "rosters": "rosters",
     "park_splits": "park_splits",
     "player_stats": "player_stats",
+    "minors": "minors",
     "platoon": "platoon",
     "pitch_quality": "pitch_quality",
     "form": "form",

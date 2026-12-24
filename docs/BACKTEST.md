@@ -76,6 +76,30 @@ For 2021-2024, each season was predicted with weights fitted on the other three.
 
 **Tried and dropped:** the same kind of numbers from *past* seasons for hitters (exit velocity, barrels, whiffs, chases, sprint speed...). Fitted on 2021-2024 they made next-season projections slightly worse (31.9 to 32.2 points at best). A hitter's own results already cover it.
 
+## Minor-league stats
+
+Triple-A, Double-A and High-A results are converted to their MLB equivalent per level and outcome, and count at a discount next to MLB results (`minor_weights.csv`, fitted on 2021-2024). Error predicting wOBA for the coming season, in points, everyone weighted by plate appearances:
+
+| | 2021-24 before | 2021-24 after | 2025 before | 2025 after | 2026 before | 2026 after |
+|---|---|---|---|---|---|---|
+| all hitters | 37.8 | 37.1 | 37.2 | **36.0** | 37.3 | **35.8** |
+| hitters with 1-199 MLB plate appearances | 46.5 | 45.4 | 49.5 | **45.2** | 51.1 | **46.4** |
+| all pitchers | 41.2 | 41.2 | **41.1** | 41.2 | **40.7** | 41.1 |
+
+2021-24: each season predicted from the other three. 2025-26 were unseen.
+
+**Better hitter projections, but not better predictions.** Gain over the model without them:
+
+| | 2023-24 | 2025-26, unseen |
+|---|---|---|
+| log loss x1000, sim | 0.0 (-1.5 to +1.4) | -0.9 (-2.2 to +0.4) |
+| log loss x1000, sim + Elo | -0.2 (-1.1 to +0.6) | -0.4 (-1.2 to +0.4) |
+| typical miss in final wins, April 1 | 9.69 to 9.64 | 8.28 to 8.30 |
+| June 1 | 6.21 to 6.17 | 6.25 to 6.22 |
+| August 1 | 4.08 to 4.10 | 3.35 to 3.41 |
+
+Using them for hitters only was worse on 2023-24 games: -0.8 (-1.4 to -0.2) for sim + Elo. Why better hitter projections don't help is not known yet.
+
 ## Fielding, base-running and tired bullpens
 
 Gain in log loss x1000 over the model without them:

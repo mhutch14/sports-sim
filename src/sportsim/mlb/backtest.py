@@ -90,6 +90,46 @@ def tune(seasons=TRAIN, db_path=None) -> dict:
     return {g: {o: _fit_outcome(g, o, seasons, db_path) for o in proj.EVENTS} for g in ("hitting", "pitching")}
 
 
+MINOR_GRID = (0, .05, .1, .2, .3, .4, .5, .6, .7, .85, 1)
+
+
+def fit_minors(group: str, seasons=TRAIN, db_path=None) -> pd.DataFrame:
+    """projections.minor_weights: how minor-league results carry over, given the other constants."""
+    out = {}
+    for o in proj.EVENTS:
+        decay, k, start, aging = proj.PARAMS[group][o]
+        data = []
+        for s in seasons:
+            hist, farm = proj.history(group, s, db_path=db_path), proj.minor_history(group, s, db_path=db_path)
+            actual, league = proj.neutral_counts(group, s, "final", db_path)
+            ids, now = actual.index, proj.league_now(hist)[o]
+            n = sum(decay ** b * c["pa"].reindex(ids).fillna(0).to_numpy() for b, c, _ in hist)
+            mlb = proj.project_outcome(hist, ids, o, decay, 1e-9, 1.0) * (n + 1e-9) - 1e-9 * now       # events, before any mixing
+            e, m = proj.minor_sums(farm, ids, o, decay)
+            green = np.clip(1 - n / proj.ROOKIE_PA, 0, 1)
+            new = np.clip(1 - n / proj.NEWCOMER_PA, 0, 1)
+            scale = np.exp(aging * proj.years_from_peak(ids, s, db_path)) * league[o] / now * actual["pa"].to_numpy(float)
+            data.append((mlb + k * now * (1 - new), np.column_stack([now * e, k * now * new]), n + k, m.sum(axis=1), scale, actual[o].to_numpy(float), green))
+        base, X, n, m, scale, x, green = map(np.concatenate, zip(*data))
+        best = None
+        for v in MINOR_GRID:
+            A0 = X * np.array([v] * len(proj.LEVELS) + [1]) * (scale / (n + v * m))[:, None]
+            c0 = base * scale / (n + v * m)
+            b, rookie = np.array([1.0] * len(proj.LEVELS) + [start]), 0.0
+            for _ in range(40):                                # Poisson regression, held loosely to 1 and to no rookie effect
+                p = (c0 + A0 @ b) * np.exp(rookie * green)
+                rookie += (green @ (x - p) - 25 * rookie) / (green ** 2 @ p + 25)
+                A, c = (A0.T * np.exp(rookie * green)).T, c0 * np.exp(rookie * green)
+                w = 1 / np.maximum(c + A @ b, 1e-9)
+                b = np.clip(np.linalg.solve((A * w[:, None]).T @ A + 25 * np.eye(len(b)), A.T @ (w * (x - c)) + 25), .2, 3)
+            p = np.maximum(c + A @ b, 1e-9)
+            loss = (p - x * np.log(p)).sum()
+            if best is None or loss < best[0]:
+                best = loss, v, b, rookie
+        out[o] = [best[1], *best[2], best[3]]
+    return pd.DataFrame(out, index=["weight", *proj.LEVELS, "newcomer", "rookie"]).T.rename_axis("outcome")
+
+
 PITCH_RIDGE = 500                    # keeps the weights small; results barely depend on it
 
 
@@ -546,6 +586,8 @@ def main():
     if args.what == "tune":
         for group, params in tune().items():
             print(f'    "{group}": {params},')
+        pd.concat([fit_minors(g).round(3).assign(grp=g) for g in ("hitting", "pitching")]).to_csv(proj.MINOR_WEIGHTS_FILE)
+        proj.minor_weights.cache_clear()
         fit_pitch_weights().round(4).to_csv(proj.PITCH_WEIGHTS_FILE)
         print(f"Pitch quality weights written to {proj.PITCH_WEIGHTS_FILE.name}. If the constants above changed, "
               "copy them into projections.PARAMS and run this again.")
