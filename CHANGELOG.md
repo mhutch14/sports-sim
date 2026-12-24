@@ -3,6 +3,8 @@
 Newest first. Add a line here whenever you finish something worth remembering.
 
 ## 2026-12-24
+- Tried tuning the season forecast separately from single games: different weights for sim and Elo by time of year, and a different spread. Fitted on the other seasons of 2021-2024, no version beats today's settings, and even fitting on the seasons being scored gains only 0.03 wins. Left as it was.
+- Added a bigger, fair test for projected standings (`python -m sportsim.mlb.season_crossval`, about 5 minutes): 2021-2024, six dates a season, each season projected by a model fitted without it. Use `--save` and `--against` to try ideas.
 - Bullpens now use day-by-day rosters (`rosters.py`): injuries, call-ups and trades count from the day they happen. They cover 99% of real relief appearances, up from 83%, but win odds don't get measurably better. Needs new data: rerun the `mlbstats` download (a minute or two) and `db build`, then `sportsim.mlb.odds` if you use it.
 - `mlbstats --only` downloads just the files you name, for a quick update each morning.
 - Retested minor-league stats on 9,718 games of 2021-2024: slightly better hitter projections, no gain in win odds (-0.1 log loss x1000, -0.7 to +0.4). Still left out.

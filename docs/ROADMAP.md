@@ -59,6 +59,7 @@ flowchart LR
 - [x] Minor-league stats (tried, no better predictions; on the `minor-leagues` branch)
 - [x] Score on 2021-2024 too, fairly (`crossval.py`)
 - [x] Bullpens from day-by-day rosters (`rosters.py`; truer, but no better win odds)
+- [x] Mix sim and Elo by time of year in the season sim (tried on 2021-2024 with `season_crossval.py`, no gain; left as it is)
 - [ ] Log predictions before each 2027 game, then score them
 
 ## Later: Other sports

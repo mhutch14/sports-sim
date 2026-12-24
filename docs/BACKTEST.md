@@ -10,7 +10,8 @@ python -m sportsim.mlb.backtest games                 # 2025-2026, the final che
 python -m sportsim.mlb.backtest market                # against sportsbooks; needs odds, see below
 python -m sportsim.mlb.backtest features --seasons 2023 2024    # what each feature adds
 python -m sportsim.mlb.backtest projections           # player projections alone
-python -m sportsim.mlb.season --check 2025 2026       # projected standings
+python -m sportsim.mlb.season_crossval                # projected standings on 2021-2024, fairly, ~5 minutes
+python -m sportsim.mlb.season --check 2025 2026       # projected standings, the final check
 ```
 
 ## Ground rules
@@ -78,7 +79,7 @@ A much truer bullpen, but no better win odds, not even in the last ten days of a
 
 **Rules of the time.** Doubleheaders in 2021 were 7 innings and are played that way. National League pitchers still batted in 2021, and now bat like pitchers. Neither changes the scores measurably. How runners advance still comes from 2024.
 
-**Limits.** The ideas themselves (which features, what kind of formula) were chosen after looking at 2023-2026, so only the constants are free of peeking. Projected standings and sportsbooks are not covered.
+**Limits.** The ideas themselves (which features, what kind of formula) were chosen after looking at 2023-2026, so only the constants are free of peeking. Projected standings have [their own test](#a-fair-test-on-2021-2024); sportsbooks are not covered.
 
 To try an idea:
 
@@ -234,6 +235,37 @@ The season sim used to play each team's nine most-used hitters and five main sta
 2023 and 2024 were each predicted with weights fitted on the other. "Perfect knowledge" plays the real future lineups and starters, so it is the most this idea could give.
 
 **Better early, no different late, and not proven:** the 95% ranges for the 2025-26 gains all include zero (-0.4 to +0.5, 0.0 to +0.4, -0.2 to +0.1 wins). The pieces underneath are clearer. Hitters' playing time given to the wrong players fell from 30-39% to 20-25% on 2025-26, but starters' only from 32-42% to 33-39%. On 2023-24 the sim without Elo went from 10.6 to 9.6 on April 1.
+
+### A fair test on 2021-2024
+
+`season_crossval.py` does for standings what `crossval.py` does for games: every constant, playing-time weights included, is refitted without the season being scored. Typical error in final wins, all 30 teams:
+
+| From | 2021 | 2022 | 2023 | 2024 | All four | real wins inside the 80% range |
+|---|---|---|---|---|---|---|
+| April 1 | 11.7 | 10.1 | 11.0 | 8.5 | **10.4** | 74% |
+| May 1 | 11.3 | 9.4 | 7.5 | 6.1 | **8.8** | 75% |
+| June 1 | 8.8 | 8.0 | 6.6 | 5.8 | **7.4** | 76% |
+| July 1 | 7.9 | 6.5 | 6.0 | 5.5 | **6.5** | 69% |
+| August 1 | 5.8 | 3.9 | 4.6 | 3.5 | **4.5** | 78% |
+| September 1 | 3.5 | 2.4 | 3.1 | 2.2 | **2.9** | 78% |
+
+Seasons differ far more from each other than any idea so far has changed the result, so compare models on the same seasons, never one period with another. To try an idea, use `--save before` and `--against before`.
+
+### Tried and left out: a separate mix for season totals
+
+The season sim weighs sim and Elo as single games do: 0.6 each, on every date. Would other weights, changing with the time of year, do better? Wins closer to the real total, averaged over the six dates, with 95% range:
+
+| Mix | Fitted on the other seasons | Fitted on the seasons scored (cheating) |
+|---|---|---|
+| one mix all year | -0.14 (-0.24 to -0.05) | +0.01 (-0.05 to +0.07) |
+| equal parts, by time of year | -0.03 (-0.09 to +0.03) | +0.01 (-0.04 to +0.07) |
+| any mix, by time of year | -0.14 (-0.25 to -0.03) | +0.03 (-0.03 to +0.10) |
+
+**No gain, and none to be had.** The second column is the most each idea could give, and it is 0.03 wins. Fitted fairly, the extra freedom only picks up noise. Today's 0.6 was chosen on 2023-24, which gives it a small head start there, but the refits don't win on 2021-22 either.
+
+**The spread stays too** (`STRENGTH_SD`, 0.16). 2021-2024 alone would pick 0.20, which puts 80% of real totals inside the 80% range instead of 75%. But chosen fairly it doesn't predict the season left out any better, and on 2025-26 the ranges at 0.16 were already wide enough (82-92%). Making it depend on the time of year didn't help either.
+
+2025-2026 were not scored for this: nothing changed, so there was nothing to check.
 
 ## Against sportsbooks
 

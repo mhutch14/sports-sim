@@ -65,8 +65,8 @@ def matchups(s: setup.Season, date: str, seed: int = 0) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def strength(season: int, date: str, sims: int = 400, db_path: Path = None) -> tuple:
-    """(log-odds strength per team in TEAMS order, home advantage), sim and Elo combined."""
+def opinions(season: int, date: str, sims: int = 400, db_path: Path = None) -> tuple:
+    """What the sim and Elo each say, in log-odds: (sim's strengths in TEAMS order, its home advantage, Elo's, its home advantage)."""
     s = setup.Season(season, FEATURES, db_path)
     games = matchups(s, date)
     x = s.prepare(games)
@@ -82,8 +82,14 @@ def strength(season: int, date: str, sims: int = 400, db_path: Path = None) -> t
     if season not in db.query("SELECT DISTINCT season FROM games WHERE final = 1 AND date < ?", (date,), db_path=db_path)["season"].values:
         rating = {t: 1500 + backtest.ELO_CARRY * (v - 1500) for t, v in rating.items()}      # new season: pull toward average
     e = np.array([rating.get(t, 1500) for t in TEAMS]) * np.log(10) / 400
-    mix = backtest.BLEND_STRETCH / 2
-    return mix * (fit[:30] + e - e.mean()), mix * (fit[30] + backtest.ELO_HOME * np.log(10) / 400)
+    return fit[:30], fit[30], e - e.mean(), backtest.ELO_HOME * np.log(10) / 400
+
+
+def strength(season: int, date: str, sims: int = 400, db_path: Path = None) -> tuple:
+    """(log-odds strength per team in TEAMS order, home advantage), sim and Elo combined."""
+    sim, sim_home, elo, elo_home = opinions(season, date, sims, db_path)
+    mix = backtest.BLEND_STRETCH / 2                           # weights by time of year did no better: season_crossval.py
+    return mix * (sim + elo), mix * (sim_home + elo_home)
 
 
 # ---- 2. schedule ---------------------------------------------------------------- #
