@@ -50,7 +50,7 @@ EVERY_DAY = ("park_splits", "people", "games", "moves", "workloads")
 EVERY_MONTH = ("actives", "player_stats", "form")
 # Parts of the package that can't change the odds. Anything else, new files included, counts as the model.
 NOT_MODEL = ("daily.py", "crossval.py", "crosscheck.py", "season.py", "odds.py", "playing_time.py", "playing_time_weights.csv",
-             "scrapers/bref.py", "sim/__main__.py", "sim/boxscore.py")
+             "scrapers/bref.py", "sim/__main__.py", "sim/boxscore.py", "website.py")
 
 COLUMNS = ["logged_at", "mode", "date", "game_pk", "start", "away", "home", "p_final", "p_sim", "p_elo", "p_home_rate", "runs", "sims",
            "model", "commit", "stats_as_of", "away_sp", "home_sp", "away_lineup", "home_lineup", "temp", "wind", "wind_to"]

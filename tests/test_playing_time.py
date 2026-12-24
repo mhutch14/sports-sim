@@ -109,3 +109,9 @@ def test_starter_features_ignore_what_comes_later(path):
 def test_hitters_get_no_starter_features(path):
     who = pd.DataFrame({"mlb_id": HITTERS, "team_id": 1, "status": "A"})
     assert (pt.features("hitting", who, average("hitting", who), 2026, "2026-06-01", path)[pt.FEATURES[-4:]] == 0).all(axis=None)
+
+
+def test_works_before_any_workloads_exist(path):
+    with db.connect(path) as con:
+        con.execute("DROP TABLE workloads")
+    assert shares(path, "pitching").sum() == pytest.approx(1 - pt.weights().loc["pitching", "fill_in"] * (1 - 60 / 162))

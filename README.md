@@ -72,6 +72,14 @@ python -m sportsim.mlb.daily score                     # how the log is doing, n
 
 See [docs/DAILY_LOG.md](docs/DAILY_LOG.md).
 
+## Put it on the website
+
+```bash
+python -m sportsim.mlb.website --update --out ../mhutch14.github.io/pages/ballpark-data
+```
+
+Writes the data for the Ballpark page, which has its own copy of the engine in JavaScript. If you change the engine or `setup.py`, change `pages/ballpark-core.js` there too, and add `--check ../mhutch14.github.io/tests/unit/fixtures/ballpark-check.json` to test one against the other.
+
 ## Check how good it is
 
 ```bash
@@ -115,6 +123,7 @@ sports-sim/
 │       ├── season.py      # projected standings
 │       ├── backtest.py    # is it any good?
 │       ├── daily.py       # logs win odds before each game, scores them later
+│       ├── website.py     # data files for the web page
 │       ├── ratings.py     # season totals → per-PA outcome rates
 │       └── sim/           # setup.py (who plays), engine.py (the game), boxscore.py
 ├── tests/                 # pytest tests (offline, no network)

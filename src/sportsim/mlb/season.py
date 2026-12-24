@@ -163,8 +163,8 @@ def load(season: int, date: str, db_path: Path = None) -> tuple:
     return g[done], g.loc[~done, ["game_pk", "date", "home_id", "away_id"]]
 
 
-def project(season: int, date: str, sims: int = 10000, sd: float = STRENGTH_SD, seed: int = 0, db_path: Path = None, known=None) -> pd.DataFrame:
-    """One row per team. `known`: (strength, home advantage) if already worked out."""
+def play(season: int, date: str, sims: int = 10000, sd: float = STRENGTH_SD, seed: int = 0, db_path: Path = None, known=None) -> tuple:
+    """(one row per team, [sim, team] final wins). `known`: (strength, home advantage) if already worked out."""
     done, left = load(season, date, db_path)
     now = standings(done)
     power, home = known or strength(season, date, db_path=db_path)
@@ -172,7 +172,12 @@ def project(season: int, date: str, sims: int = 10000, sd: float = STRENGTH_SD, 
     total, true = play_out(now[:, 0], left, power, home, sims, sd, rng)
     lo, hi = np.percentile(total, [10, 90], axis=0)
     return pd.DataFrame({"team_id": TEAMS, "division_name": [d for d, t in DIVISIONS.items() for _ in t], "w": now[:, 0], "l": now[:, 1],
-                         "strength": power, "wins": total.mean(axis=0), "sd": total.std(axis=0), "low": lo, "high": hi, **october(total, true, home, rng)})
+                         "strength": power, "wins": total.mean(axis=0), "sd": total.std(axis=0), "low": lo, "high": hi, **october(total, true, home, rng)}), total
+
+
+def project(*args, **kwargs) -> pd.DataFrame:
+    """The table `play` returns, without the simulated win totals."""
+    return play(*args, **kwargs)[0]
 
 
 # ---- is it any good? --------------------------------------------------------------------- #
