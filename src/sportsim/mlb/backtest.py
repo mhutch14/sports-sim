@@ -5,7 +5,7 @@ Is the model any good? Check it against seasons it has not seen.
     python -m sportsim.mlb.backtest market          # against sportsbooks (needs odds.py)
     python -m sportsim.mlb.backtest features        # the same, adding one feature at a time
     python -m sportsim.mlb.backtest projections     # player projections vs simpler methods
-    python -m sportsim.mlb.backtest tune            # refit projection constants on 2021-2024
+    python -m sportsim.mlb.backtest tune            # refit projection, fielding and fatigue constants
 
 How to read the games report. The sim is judged on its probabilities, not on how many
 winners it picks: single baseball games are close to coin flips.
@@ -30,7 +30,7 @@ from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 import pandas as pd
 
-from sportsim.mlb import db, projections as proj
+from sportsim.mlb import db, defense, fatigue, projections as proj
 from sportsim.mlb.ratings import BATTER_K, OUTCOMES
 from sportsim.mlb.sim import engine, setup
 
@@ -115,6 +115,60 @@ def fit_pitch_weights(seasons=TRAIN, db_path=None) -> pd.DataFrame:
     return pd.DataFrame(out, index=proj.PITCH_FEATURES).T.rename_axis("outcome")
 
 
+def fit_defense(seasons=TRAIN, db_path=None) -> dict:
+    """(decay, k) per kind of fielding or running value that best predicts the next season, weighted by playing time."""
+    out = {}
+    for kind in defense.PARAMS:
+        d = defense._tables(db_path)[kind]
+        actual = {s: d[d["season"] == s].set_index("mlb_id") for s in seasons}
+
+        def loss(decay, k):
+            return sum((a["n"] * (a["runs"] / a["n"] - defense.project(d, s, decay, k).reindex(a.index).fillna(0)) ** 2).sum()
+                       for s, a in actual.items())
+        grid = [(decay, k) for decay in (.4, .5, .6, .7, .8, .9, 1.0) for k in (100, 200, 300, 500, 800, 1200, 2000, 3000, 5000, 8000, 12000)]
+        out[kind] = min(grid, key=lambda g: loss(*g))
+        print(f"  {kind}: {out[kind]}, error against always-average {loss(*out[kind]) / loss(1, 1e12):.3f}")
+    return out
+
+
+def fit_fatigue(seasons=(2023, 2024), db_path=None) -> tuple:
+    """(fatigue.RECENT, standard errors, share pitching when rested). One row per reliever per day his team played."""
+    X, y = [], []
+    for season in seasons:
+        log = db.query("SELECT * FROM workloads WHERE season = ?", (season,), db_path=db_path)
+        games = db.query("SELECT date, home_id, away_id FROM games WHERE season = ? AND final = 1", (season,), db_path=db_path)
+        days = pd.concat([games[["date", c]].set_axis(["date", "team_id"], axis=1) for c in ("home_id", "away_id")]).drop_duplicates()
+        played = days.groupby("team_id")["date"].apply(sorted).to_dict()
+        load = fatigue.Workloads(season, db_path)
+        for (team, arm), d in log.groupby(["team_id", "mlb_id"]):
+            if d["gs"].mean() >= 0.5 or len(d) < 15:
+                continue
+            outings = sorted(d["date"])
+            stamps, pitched = pd.to_datetime(outings).to_numpy(), set(outings)
+            rows = []
+            for day in played.get(team, []):
+                n = np.searchsorted(stamps, np.datetime64(day))
+                if n and (np.datetime64(day) - stamps[n - 1]) / np.timedelta64(1, "D") <= 10:     # longer gaps: injured or sent down
+                    rows.append((day in pitched, *fatigue.band(load.recent(arm, day))))
+            r = np.array(rows, float).reshape(-1, 1 + fatigue.DAYS)
+            if len(r) < 20 or not 0 < r[:, 0].mean() < 1:
+                continue
+            usual = np.log(r[:, 0].mean() / (1 - r[:, 0].mean()))
+            dummies = [r[:, 1 + d] == b for d in range(fatigue.DAYS) for b in range(len(fatigue.BANDS))]
+            X.append(np.column_stack([np.ones(len(r)), np.full(len(r), usual), *dummies]))
+            y.append(r[:, 0])
+    X, y = np.concatenate(X).astype(float), np.concatenate(y)
+    w = np.zeros(X.shape[1])
+    for _ in range(25):
+        q = 1 / (1 + np.exp(-X @ w))
+        H = (X * (q * (1 - q))[:, None]).T @ X
+        w += np.linalg.solve(H, X.T @ (y - q))
+    se = np.sqrt(np.diag(np.linalg.inv(H)))
+    shape = (fatigue.DAYS, len(fatigue.BANDS))
+    rested = X[:, 2:].sum(axis=1) == 0
+    return w[2:].reshape(shape), se[2:].reshape(shape), y[rested].mean()
+
+
 def projection_report(seasons=TEST, min_pa: int = 200, db_path=None) -> pd.DataFrame:
     """
     Error predicting next-season wOBA (in points, PA-weighted, park-neutral).
@@ -162,8 +216,8 @@ def load_games(season: int, db_path=None) -> pd.DataFrame:
 def predict(season: int, features=setup.FEATURES, sims: int = 1000, db_path=None) -> pd.DataFrame:
     """One row per game: simulated home win probability and expected runs, next to the real result."""
     games = load_games(season, db_path)
-    chances, bf = setup.Season(season, features, db_path).prepare(games)
-    scores = np.concatenate([engine.simulate(chances[i:i + CHUNK], bf[i:i + CHUNK], sims, seed=i)
+    inputs = setup.Season(season, features, db_path).prepare(games)
+    scores = np.concatenate([engine.simulate(**{k: v[i:i + CHUNK] for k, v in inputs.items()}, sims=sims, seed=i)
                              for i in range(0, len(games), CHUNK)])
     wins = (scores[..., 1] > scores[..., 0]).sum(axis=1)
     return pd.DataFrame({
@@ -357,6 +411,10 @@ def main():
         fit_pitch_weights().round(4).to_csv(proj.PITCH_WEIGHTS_FILE)
         print(f"Pitch quality weights written to {proj.PITCH_WEIGHTS_FILE.name}. If the constants above changed, "
               "copy them into projections.PARAMS and run this again.")
+        print("defense.PARAMS:")
+        fit_defense()
+        recent, se, rested = fit_fatigue()
+        print(f"fatigue.RECENT:\n{recent.round(2).tolist()}\n  standard errors up to {se.max():.2f}; BASE_CHANCE {rested:.2f}")
     elif args.what == "projections":
         print(projection_report(args.seasons).round(1).T.to_string(header=False))
     elif args.what == "market":

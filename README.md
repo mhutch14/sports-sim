@@ -8,7 +8,7 @@ A game simulator for different sports, driven by real player and team data. **ML
 |---|---|
 | Data: MLB Stats API (main source) | ✅ Player stats, splits, lineups, rosters, results |
 | Data: Baseball-Reference | ✅ Cross-check, and `ratings.py` |
-| Park factors, handedness, projections | ✅ Working |
+| Park factors, handedness, projections, fielding, base-running | ✅ Working |
 | Game engine with lineups and bullpens | ✅ Working |
 | Backtest | ✅ Well calibrated; sim + Elo beats Elo alone on 2025-26 ([results](docs/BACKTEST.md)) |
 | Box scores, season simulation | ⏳ Planned |
@@ -45,7 +45,7 @@ pip install -e ".[dev]"
 ## Simulate a game
 
 ```bash
-python -m sportsim.mlb.scrapers.mlbstats --years 9     # download 2018-2026, ~10 minutes, once
+python -m sportsim.mlb.scrapers.mlbstats --years 9     # download 2018-2026, ~20 minutes, once
 python -m sportsim.mlb.db build
 python -m sportsim.mlb.sim NYY BOS                     # away team first, then home
 python -m sportsim.mlb.sim NYY BOS --date 2026-08-15   # as things stood on that date
@@ -90,6 +90,8 @@ sports-sim/
 │       ├── parks.py       # home/road splits → park factors
 │       ├── projections.py # what each player is expected to do next
 │       ├── matchup.py     # batter vs pitcher, handedness
+│       ├── defense.py     # fielding and base-running
+│       ├── fatigue.py     # tired relievers
 │       ├── backtest.py    # is it any good?
 │       ├── ratings.py     # season totals → per-PA outcome rates
 │       └── sim/           # setup.py (who plays), engine.py (the game)

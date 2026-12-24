@@ -2,11 +2,13 @@
 Who is playing, and against whom: turns scheduled games into the chances engine.py needs.
 
 For each game: the nine starters in batting order, the starting pitcher and how long he
-usually lasts, and the relievers on the active roster. Every batter-pitcher pair gets
+usually lasts, and the relievers on the active roster, less those tired from the last three
+days. Fielding changes the other side's hits, walks and strikeouts (defense.py). Every batter-pitcher pair gets
 chances from both projections, handedness, home field and the ballpark.
 
 Nothing here uses information from after the game date: projections come from the latest
-start-of-month snapshot, and park factors and league effects from earlier seasons.
+start-of-month snapshot; park factors, fielding, running and league effects from earlier
+seasons; bullpen workloads from the days before.
 """
 
 from functools import lru_cache
@@ -15,10 +17,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from sportsim.mlb import db, matchup, parks, projections as proj
+from sportsim.mlb import db, defense, fatigue, matchup, parks, projections as proj
 from sportsim.mlb.ratings import OUTCOMES, batting_outcomes
 
-FEATURES = ("batters", "starters", "handedness", "park", "bullpen", "in_season")
+FEATURES = ("batters", "starters", "handedness", "park", "bullpen", "in_season", "fielding", "running", "tired_bullpen")
 AVG_STARTER_BF = 21.9                # 900 games from 2024
 BEST_ARMS = 3                        # relievers trusted with close, late games
 
@@ -43,6 +45,7 @@ class Season:
         self.actives = db.query("SELECT * FROM actives WHERE season = ?", (season,), db_path=db_path)
         self.snapshots = sorted(db.query("SELECT DISTINCT as_of FROM player_stats WHERE season = ? AND as_of <> 'final'",
                                          (season,), db_path=db_path)["as_of"])
+        self.workloads = fatigue.Workloads(season, db_path)
 
     # ---- projections ------------------------------------------------------- #
     def as_of(self, date: str):
@@ -60,6 +63,10 @@ class Season:
             out[g] = dict(zip(p.index, p.to_numpy(float)))
             new = proj.project(g, self.season, as_of, ids=[-1], db_path=self.db_path)
             out[g + "_new"] = new.to_numpy(float)[0]
+        if "fielding" in self.features:                        # take out what pitchers owe to past fielders
+            glove, framing = defense.team_history(self.season, self.db_path)
+            for i, p in out["pitching"].items():
+                out["pitching"][i] = defense.shift(p, -glove.get(i, 0), -framing.get(i, 0))
         out["workload"] = self.workload(as_of)
         return out
 
@@ -88,28 +95,32 @@ class Season:
 
     # ---- bullpens ----------------------------------------------------------- #
     def bullpen(self, team_id: int, date: str):
-        """(ids of the best relievers, ids of the rest) on the latest active roster."""
+        """(ids, weights in close late games, weights otherwise) for relievers on the latest active roster."""
         days = sorted(self.actives["as_of"].unique())
         if not days:
-            return (), ()
+            return (), None, None
         day = max([d for d in days if d <= date], default=days[0])
-        return self._bullpen(team_id, day, self.as_of(date))
+        arms = self._bullpen(team_id, day, self.as_of(date))
+        if not arms:
+            return (), None, None
+        fresh = self.workloads.available(arms, date) if "tired_bullpen" in self.features else np.ones(len(arms))
+        return arms, *fatigue.split_roles(fresh, BEST_ARMS)
 
     @lru_cache(maxsize=512)
-    def _bullpen(self, team_id: int, day: str, as_of):
+    def _bullpen(self, team_id: int, day: str, as_of) -> tuple:
+        """Relievers, best first."""
         a = self.actives
         a = a[(a["team_id"] == team_id) & (a["pos"].isin(["P", "TWP"])) & (a["as_of"] == day)]
         work = self.tables(as_of)["workload"]["start_share"]
         arms = [i for i in a["mlb_id"] if not work.get(i, 0) >= 0.5]
         if not arms:
-            return (), ()
+            return ()
         woba = self.rates("pitching", arms, as_of) @ np.array([0, .69, .72, .88, 1.25, 1.58, 2.03, 0])
-        ranked = [arms[i] for i in np.argsort(woba)]
-        return tuple(ranked[:BEST_ARMS]), tuple(ranked[BEST_ARMS:] or ranked)
+        return tuple(arms[i] for i in np.argsort(woba))
 
     # ---- one side of one game ------------------------------------------------ #
-    def side_chances(self, lineup, starter, pen_team, venue_id, date, home: bool) -> np.ndarray:
-        """[role, lineup spot, outcome] for a lineup against the other team's pitching."""
+    def side_chances(self, lineup, starter, pen_team, venue_id, date, home: bool, saved: dict = None) -> np.ndarray:
+        """[role, lineup spot, outcome] for a lineup against the other team's pitching. `saved`: its fielders' runs per game."""
         as_of = self.as_of(date)
         t = self.tables(as_of)
         bat = self.rates("hitting", lineup, as_of)
@@ -120,14 +131,14 @@ class Season:
             pit = self.rates("pitching", arms, as_of)
             hands = matchup.hand_index([self.throws.get(i) for i in arms])
             plat = self.platoon[sides[:, None], hands[None, :]] if "handedness" in self.features else 1.0
-            return matchup.combine(bat[:, None], pit[None], t["league"], plat * field).mean(axis=1)
+            return matchup.combine(bat[:, None], pit[None], t["league"], plat * field)      # [spot, arm, outcome]
 
-        if "bullpen" in self.features:
-            best, rest = self.bullpen(pen_team, date)
-        else:
-            best = rest = ()
+        arms, late, other = self.bullpen(pen_team, date) if "bullpen" in self.features else ((), None, None)
         average = matchup.combine(bat, t["league"], t["league"], field)
-        out = np.stack([versus([starter]), versus(best) if best else average, versus(rest) if rest else average])
+        pen = versus(arms) if arms else None
+        out = np.stack([versus([starter])[:, 0], *(np.einsum("sao,a->so", pen, w) if arms else average for w in (late, other))])
+        if saved:
+            out = defense.shift(out, saved["glove"], saved["framing"])
         if "park" in self.features and venue_id in self.parks:
             out[..., :-1] *= self.parks[venue_id]
             out[..., -1] = 1 - out[..., :-1].sum(axis=-1)
@@ -139,17 +150,23 @@ class Season:
         return float(self.tables(self.as_of(date))["workload"]["bf"].get(starter, AVG_STARTER_BF - 2))
 
     def prepare(self, games: pd.DataFrame):
-        """games rows need both lineups. Returns (chances, starter_bf) for engine.simulate."""
+        """games rows need both lineups. Returns engine.simulate's inputs: chances, starter_bf, running."""
         chances = np.empty((len(games), 2, 3, 9, len(OUTCOMES)))
-        bf = np.empty((len(games), 2))
+        bf, running = np.empty((len(games), 2)), np.zeros((len(games), 2))
         for n, g in enumerate(games.itertuples()):
+            runs = {t: defense.lineup_runs(ids(getattr(g, f"{t}_lineup")), self.season, self.db_path) for t in ("away", "home")}
             for s, (us, them) in enumerate((("away", "home"), ("home", "away"))):
                 sp = getattr(g, f"{them}_sp")
                 sp = -1 if pd.isna(sp) else int(sp)
                 chances[n, s] = self.side_chances(ids(getattr(g, f"{us}_lineup")), sp, getattr(g, f"{them}_id"),
-                                                  g.venue_id, g.date, home=us == "home")
+                                                  g.venue_id, g.date, home=us == "home",
+                                                  saved=runs[them] if "fielding" in self.features else None)
+                if "running" in self.features:
+                    running[n, s] += runs[us]["running"]
+                if "fielding" in self.features:
+                    running[n, s] -= runs[them]["catching"]
                 bf[n, s] = self.starter_bf(sp, g.date)
-        return chances, bf
+        return {"chances": chances, "starter_bf": bf, "running": running}
 
 
 def home_field(splits: pd.DataFrame) -> np.ndarray:

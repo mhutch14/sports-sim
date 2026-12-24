@@ -61,7 +61,7 @@ def main():
 
     game, real = find_game(int(teams.at[away, "team_id"]), int(teams.at[home, "team_id"]),
                            int(teams.at[home, "venue_id"]), season, date)
-    scores = engine.simulate(*setup.Season(season).prepare(game), args.sims)[0]
+    scores = engine.simulate(**setup.Season(season).prepare(game), sims=args.sims)[0]
     p = float((scores[:, 1] > scores[:, 0]).mean())
     _, rating = backtest.elo([], before=date)
     p_elo = backtest.elo_chance(rating[int(teams.at[home, "team_id"])], rating[int(teams.at[away, "team_id"])])
