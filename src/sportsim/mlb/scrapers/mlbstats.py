@@ -4,6 +4,7 @@ MLB Stats API client: the project's main data source.
 For each season it saves these CSVs in data/mlb/<season>/ (then run `db build`):
 
     park_splits_<season>.csv    team home/road totals and venue        → park factors
+    park_sides_<season>.csv     the same for left- and right-handed batters (from Baseball Savant)
     player_stats_<season>.csv   every player's outcome counts, for the full season
                                 (as_of = "final") and up to the start of each month
     platoon_<season>.csv        batters' counts vs left- and right-handed pitchers
@@ -30,7 +31,7 @@ Usage (from the repo root):
     python -m sportsim.mlb.scrapers.mlbstats --refresh           # re-download (e.g. mid-season)
     python -m sportsim.mlb.scrapers.mlbstats --years 1 --refresh --only games moves workloads    # each morning, ~3 minutes
 
-About 65 requests per season, plus 360 for rosters, 185 for daily workloads and 15 for
+About 75 requests per season, plus 360 for rosters, 185 for daily workloads and 15 for
 positions (~8 minutes),
 which are only fetched for seasons since 2021. Files that already exist are skipped unless you pass --refresh.
 """
@@ -42,7 +43,7 @@ from pathlib import Path
 import pandas as pd
 import requests
 
-from sportsim.mlb.scrapers.savant import scrape_fielding, scrape_form, scrape_pitch_quality, scrape_running
+from sportsim.mlb.scrapers.savant import scrape_fielding, scrape_form, scrape_park_sides, scrape_pitch_quality, scrape_running
 
 BASE = "https://statsapi.mlb.com/api/v1"
 FEED = "https://statsapi.mlb.com/api/v1.1/game/{}/feed/live"
@@ -381,7 +382,7 @@ def scrape_team_games(season: int) -> pd.DataFrame:
                       for t in teams], ignore_index=True)
 
 
-SCRAPES = {"park_splits": scrape_parks, "player_stats": scrape_players, "platoon": scrape_platoon,
+SCRAPES = {"park_splits": scrape_parks, "park_sides": scrape_park_sides, "player_stats": scrape_players, "platoon": scrape_platoon,
            "pitch_quality": scrape_pitch_quality, "form": scrape_current_form, "fielding": scrape_fielding, "running": scrape_running,
            "people": scrape_people, "games": scrape_games, "actives": scrape_actives, "moves": scrape_moves, "forty_man": scrape_forty_man, "workloads": scrape_workloads,
            "positions": scrape_positions, "weather": scrape_weather, "team_games": scrape_team_games}

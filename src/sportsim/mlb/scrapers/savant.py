@@ -7,9 +7,10 @@ so they say more about next season than last season's hits and home runs do.
 Fielding: runs saved by each player, and how many outs he spent at each position.
 Form: expected results, exit velocity, whiffs and pitch speed this season, up to a date.
 Base-running: runs added by steals and by taking (or not taking) extra bases.
+Park sides: what left- and right-handed batters did in each team's home and road games.
 
 Downloaded by scrapers.mlbstats along with everything else; one request per season each
-(ten for form).
+(ten for form, eight for park sides).
 """
 
 import io
@@ -127,3 +128,38 @@ def scrape_form(season: int, days: list) -> pd.DataFrame:
             if not d.empty:
                 frames.append(d.assign(grp=group, as_of=day))
     return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=["mlb_id", *FORM_COLUMNS, "grp", "as_of"])
+
+
+# --------------------------------------------------------------------------- #
+# Home and road totals by batter side, for park factors
+# --------------------------------------------------------------------------- #
+SIDE_COLUMNS = {"pa": "pa", "h": "hits", "doubles": "doubles", "triples": "triples", "hr": "hrs", "bb": "bb", "so": "so"}
+
+
+def parse_park_sides(text: str, season: int) -> pd.DataFrame:
+    """One row per team, indexed by team id."""
+    d = pd.read_csv(io.StringIO(text))
+    _need(d, {"player_id", *SIDE_COLUMNS.values()}, season)
+    if len(d) != 30 or d["player_id"].duplicated().any():
+        raise ValueError(f"Expected 30 teams in Savant's download for {season}, got {len(d)} rows")
+    return d.set_index("player_id").rename_axis("team_id")[list(SIDE_COLUMNS.values())].set_axis(list(SIDE_COLUMNS), axis=1)
+
+
+def scrape_park_sides(season: int) -> pd.DataFrame:
+    """
+    Each team's home and road games, both teams' batters added together, by the side the
+    batter stood on (switch hitters count on the side they used).
+    """
+    frames = []
+    for split, where in (("home", "Home"), ("away", "Road")):
+        for side in "LR":
+            total = 0
+            for who in ("batter", "pitcher"):                  # the team's own hitters, then its opponents'
+                time.sleep(0.5)
+                resp = requests.get("https://baseballsavant.mlb.com/statcast_search/csv", timeout=120, params={
+                    "all": "true", "hfGT": "R|", "hfSea": f"{season}|", "player_type": who, "group_by": "team",
+                    "home_road": where, "batter_stands": side, "min_pitches": 0, "min_results": 0, "min_pas": 0, "chk_stats_pa": "on"})
+                resp.raise_for_status()
+                total = total + parse_park_sides(resp.content.decode("utf-8-sig"), season)
+            frames.append(total.reset_index().assign(split=split, side=side))
+    return pd.concat(frames, ignore_index=True)

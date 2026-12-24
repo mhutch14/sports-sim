@@ -16,6 +16,10 @@ How a factor is made:
  4. Shrink toward 1.00 according to noise. For each outcome we measure how much the parks
     really differ, beyond what luck alone would produce. Rare outcomes and short histories
     are shrunk more.
+ 5. Split by the side the batter stands on (pf_hr_l, pf_hr_r): Baltimore's far-off left
+    field of 2022-24 cost righties home runs, not lefties. Fewer plate appearances mean more
+    noise, so only the GAP between left and right comes from the split, shrunk by its own
+    noise. Where the parks don't differ beyond luck, both sides keep the overall factor.
 
 They are used twice:
  * neutralize(): a player's season stats are ~half home games, so ratings divide his home
@@ -37,7 +41,13 @@ from sportsim.mlb import db
 
 PARK_OUTCOMES = ["so", "bb", "hbp", "1b", "2b", "3b", "hr"]     # "out" is whatever is left
 PF_COLS = [f"pf_{o}" for o in PARK_OUTCOMES]
+SIDE_OUTCOMES = [o for o in PARK_OUTCOMES if o != "hbp"]        # Savant's totals have no hit batters
+PF_LEFT, PF_RIGHT = ([f"{c}_{side}" for c in PF_COLS] for side in "lr")
 MAX_YEARS = 3
+# Share of plate appearances with the batter on the left side, 2021 and 2024 (hardly changes)
+BATS_LEFT = {"L": 1.0, "R": 0.0, "S": 0.72}                    # hitters, by how they bat
+FACES_LEFT = {"L": 0.28, "R": 0.47}                            # pitchers, by how they throw
+AVERAGE_LEFT = 0.41
 
 # Same park, different fences: first season of the current dimensions.
 # Older seasons are not pooled in. Add a line here when a team moves its walls.
@@ -63,10 +73,14 @@ def usable_splits(splits: pd.DataFrame, season: int, before: bool = False) -> pd
     return recent[recent["season"] >= since]
 
 
+def _raw_factor(home_n, home_x, road_n, road_x, n_teams: int) -> pd.Series:
+    home, road = home_x / home_n, road_x / road_n
+    return n_teams * home / ((n_teams - 1) * road + home)
+
+
 def _shrunk_factor(home_n, home_x, road_n, road_x, n_teams: int, dispersion=1.0) -> pd.Series:
     """Factor from counts x in n chances, shrunk toward 1 by measured noise (empirical Bayes)."""
-    home, road = home_x / home_n, road_x / road_n
-    raw = n_teams * home / ((n_teams - 1) * road + home)
+    raw = _raw_factor(home_n, home_x, road_n, road_x, n_teams)
     log_pf = np.log(raw.where(raw > 0, 1.0))
     # +0.5 keeps a park with zero triples from dividing by zero
     noise = dispersion * (1 / (home_x + 0.5) + 1 / (road_x + 0.5))
@@ -75,10 +89,46 @@ def _shrunk_factor(home_n, home_x, road_n, road_x, n_teams: int, dispersion=1.0)
     return np.exp((log_pf - center) * real / (real + noise))
 
 
-def park_factors(splits: pd.DataFrame, season: int, before: bool = False) -> pd.DataFrame:
+def side_gaps(sides: pd.DataFrame, use: pd.DataFrame, n_teams: int) -> tuple:
+    """
+    How differently each park treats left- and right-handed batters.
+    Returns (log(left factor / right factor) per venue and outcome, shrunk toward 0;
+    share of each outcome that comes from left-handed batters).
+    `use`: the team-seasons to count, from usable_splits.
+    """
+    d = sides.merge(use[["season", "team_id", "venue_id"]].drop_duplicates(), on=["season", "team_id"])
+    d["1b"] = d["h"] - d["doubles"] - d["triples"] - d["hr"]
+    d = d.rename(columns={"doubles": "2b", "triples": "3b"})
+    n = d.groupby(["venue_id", "split", "side"])[["pa", *SIDE_OUTCOMES]].sum().unstack(["split", "side"])
+    gaps, left = {}, {}
+    for o in SIDE_OUTCOMES:
+        logs, noise = {}, 0.0
+        for side in "LR":
+            home_x, road_x = n[(o, "home", side)], n[(o, "away", side)]
+            raw = _raw_factor(n[("pa", "home", side)], home_x, n[("pa", "away", side)], road_x, n_teams)
+            logs[side] = np.log(raw.where(raw > 0, 1.0))
+            noise = noise + 1 / (home_x + 0.5) + 1 / (road_x + 0.5)
+        gap = logs["L"] - logs["R"]
+        real = max(0.0, gap.var(ddof=1) - noise.mean()) if len(gap) > 1 else 0.0
+        gaps[o] = (gap - gap.mean()) * real / (real + noise)
+        left[o] = d.loc[d["side"] == "L", o].sum() / d[o].sum()
+    return pd.DataFrame(gaps), left
+
+
+def fill_sides(factors: pd.DataFrame) -> pd.DataFrame:
+    """Where left / right factors are missing, use the overall one."""
+    out = factors.copy()
+    for both, *split in zip(PF_COLS, PF_LEFT, PF_RIGHT):
+        for c in split:
+            out[c] = out[c].fillna(out[both]) if c in out else out[both]
+    return out
+
+
+def park_factors(splits: pd.DataFrame, season: int, before: bool = False, sides: pd.DataFrame = None) -> pd.DataFrame:
     """
     One row per team for `season`. `splits` may hold many seasons.
     With before=True (see usable_splits), parks with no history are left out.
+    sides: the park_sides table. Without it, left and right get the overall factor.
     """
     use = usable_splits(splits, season, before).copy()
     use["1b"] = use["h"] - use["doubles"] - use["triples"] - use["hr"]
@@ -102,12 +152,27 @@ def park_factors(splits: pd.DataFrame, season: int, before: bool = False) -> pd.
     # Runs come in bunches, so their noise is about twice that of independent events.
     # For information only: the sim gets runs from the outcomes above.
     out["pf_runs"] = factor("r", "g", dispersion=2.0)
-    return out
+    if sides is not None and sides["season"].isin(use["season"]).any():
+        gaps, left = side_gaps(sides, use, len(out))
+        gaps = gaps.reindex(out["venue_id"]).fillna(0).reset_index(drop=True)
+        for o in SIDE_OUTCOMES:                                # the two sides still average to the overall factor
+            out[f"pf_{o}_l"] = out[f"pf_{o}"] * np.exp(gaps[o] * (1 - left[o]))
+            out[f"pf_{o}_r"] = out[f"pf_{o}"] * np.exp(-gaps[o] * left[o])
+    return fill_sides(out)
 
 
 # --------------------------------------------------------------------------- #
 # Using the factors
 # --------------------------------------------------------------------------- #
+def for_side(factors, left):
+    """
+    Factors [..., outcome] for batters who stand on the left with chance `left` [...].
+    factors: (left, right) arrays that broadcast against it.
+    """
+    left = np.asarray(left, float)[..., None]
+    return left * factors[0] + (1 - left) * factors[1]
+
+
 def exposure(by_team: pd.DataFrame, factors: pd.DataFrame, n_col: str) -> pd.DataFrame:
     """
     The average park effect in each player's season stats: half his PA in his home park,
@@ -156,6 +221,14 @@ def load_factors(season: int, db_path: Path = None) -> pd.DataFrame:
     return db.query("SELECT * FROM park_factors WHERE season = ?", (season,), db_path=db_path)
 
 
+def load_sides(season: int, db_path: Path = None):
+    """Counts by batter side up to `season`, or None if they haven't been downloaded."""
+    if not db.has_table("park_sides", db_path):
+        return None
+    sides = db.query("SELECT * FROM park_sides WHERE season <= ?", (season,), db_path=db_path)
+    return None if sides.empty else sides
+
+
 def build_season(season: int, db_path: Path = None) -> dict:
     """Write one season's park_factors. Returns {} if its home/road splits aren't loaded."""
     if not db.has_table("park_splits", db_path):
@@ -163,7 +236,8 @@ def build_season(season: int, db_path: Path = None) -> dict:
     splits = db.query("SELECT * FROM park_splits", db_path=db_path)
     if not (splits["season"] == season).any():
         return {}
+    factors = park_factors(splits, season, sides=load_sides(season, db_path))
     with db.connect(db_path) as con:
-        n = db.write_season(con, "park_factors", park_factors(splits, season), season)
+        n = db.write_season(con, "park_factors", factors, season)
         db.create_indexes(con)
     return {"park_factors": n}

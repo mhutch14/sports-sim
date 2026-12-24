@@ -79,7 +79,8 @@ def _tables(db_path) -> dict:
                                 ELSE COALESCE(p.position, 'P') IN ('P', 'TWP') END""", db_path=db_path)
     return {
         "stats": stats,
-        "parks": db.query("SELECT * FROM park_factors", db_path=db_path),
+        "parks": parks.fill_sides(db.query("SELECT * FROM park_factors", db_path=db_path)),
+        "hands": db.query("SELECT season, mlb_id, bats, throws FROM people", db_path=db_path).drop_duplicates(["season", "mlb_id"]),
         "pitches": (db.query("SELECT * FROM pitch_quality", db_path=db_path)
                     if db.has_table("pitch_quality", db_path) else None),
         "form": db.query("SELECT * FROM form", db_path=db_path) if db.has_table("form", db_path) else None,
@@ -108,7 +109,11 @@ def neutral_counts(group: str, season: int, as_of: str = "final", db_path: Path 
     counts = batting_outcomes(s)
     league = counts[OUTCOMES].sum() / counts["pa"].sum()
     # Traded players count under their last team: a small approximation
-    effect = pf.reindex(s["team_id"])[parks.PF_COLS].fillna(1.0).set_axis(s.index)
+    pf = pf.reindex(s["team_id"]).fillna(1.0)
+    hands = t["hands"][t["hands"]["season"] == season].set_index("mlb_id").reindex(s["mlb_id"])
+    left = hands["bats"].map(parks.BATS_LEFT) if group == "hitting" else hands["throws"].map(parks.FACES_LEFT)
+    effect = parks.for_side((pf[parks.PF_LEFT].to_numpy(float), pf[parks.PF_RIGHT].to_numpy(float)), left.fillna(parks.AVERAGE_LEFT))
+    effect = pd.DataFrame(effect, index=s.index, columns=parks.PF_COLS)
     counts = parks.neutralize(counts, (1 + effect) / 2, "pa").set_index(s["mlb_id"])
     return counts, league
 
